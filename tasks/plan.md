@@ -15,4 +15,4 @@
 
 План правок D-035–D-042 в коде, включая jobs CI `typecheck`, `db validate` и web `lint:all`. `next build` в CI не включён. Приглашения, аудит и постановка job всё ещё на migrator. Апгрейд Next — один изолированный PR.
 
-6A-0 и 6A-1 в коде: `search_tsv` и job `document.search_publish`. Дальше отдельные PR по `docs/35`: search API, UI, русский golden-набор. Вектор не начинать до Gate B.
+6A-0, 6A-1 и 6A-2 в коде: индекс, publish и `GET /workspaces/:id/search`. Дальше отдельные PR по `docs/35`: поле поиска в UI и русский golden-набор. Вектор не начинать до Gate B.

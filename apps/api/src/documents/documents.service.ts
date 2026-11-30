@@ -15,6 +15,13 @@ import {
 } from "@spectre/access";
 import type { ActorContext } from "../auth/actor-context.js";
 import { AuditService } from "../audit/audit.service.js";
+import { PrismaService } from "../db/prisma.service.js";
+import {
+  isSearchQuery,
+  searchWorkspaceDocuments,
+  type SearchCursor,
+  type SearchHit,
+} from "./search-query.js";
 import {
   MAX_DOCUMENTS_PER_UPLOAD,
   validateDocumentBytes,
@@ -53,6 +60,7 @@ export class DocumentsService {
   constructor(
     @Inject(DocumentAccess) private readonly documents: DocumentAccess,
     @Inject(WorkspaceAccess) private readonly workspaces: WorkspaceAccess,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(LocalObjectStorage) private readonly storage: LocalObjectStorage,
     @Inject(AiJobsService) private readonly aiJobs: AiJobsService,
     @Optional() @Inject(AuditService) private readonly audit?: AuditService,
@@ -68,6 +76,38 @@ export class DocumentsService {
       throw new NotFoundException();
     }
     return this.documents.listForWorkspace(actor.organizationId, workspaceId, options);
+  }
+
+  /**
+   * Full-text search inside one workspace. The query text is not logged.
+   * Access is decided inside the search statement; a miss is the same 404
+   * as an unknown workspace.
+   */
+  async search(
+    actor: ActorContext,
+    workspaceId: string,
+    input: { q: string | undefined; limit: number; cursor?: SearchCursor },
+  ): Promise<{ items: SearchHit[]; nextCursor: SearchCursor | null }> {
+    if (!isSearchQuery(input.q)) {
+      throw new UnprocessableEntityException();
+    }
+    const query = input.q;
+    const page = await this.prisma.withActor(
+      { userId: actor.userId, organizationId: actor.organizationId },
+      (tx) =>
+        searchWorkspaceDocuments(tx, {
+          organizationId: actor.organizationId,
+          userId: actor.userId,
+          workspaceId,
+          query,
+          limit: input.limit,
+          cursor: input.cursor,
+        }),
+    );
+    if (!page) {
+      throw new NotFoundException();
+    }
+    return page;
   }
 
   async read(actor: ActorContext, documentId: string): Promise<DocumentRecord> {
