@@ -29,6 +29,7 @@ import {
   parseSearchLimit,
 } from "./search-query.js";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS_PER_UPLOAD } from "./file-limits.js";
+import { decodeMultipartFilename } from "./multipart-filename.js";
 import { DocumentsService } from "./documents.service.js";
 
 function toDocumentBody(document: {
@@ -49,9 +50,9 @@ function toDocumentBody(document: {
     id: document.id,
     organizationId: document.organizationId,
     workspaceId: document.workspaceId,
-    title: document.title,
+    title: decodeMultipartFilename(document.title),
     status: document.status,
-    originalFileName: document.originalFileName,
+    originalFileName: decodeMultipartFilename(document.originalFileName),
     mimeType: document.mimeType,
     byteSize: document.byteSize,
     checksumSha256: document.checksumSha256,
@@ -98,7 +99,7 @@ export class DocumentsController {
       items: page.items.map((item) => ({
         documentId: item.documentId,
         documentVersionId: item.documentVersionId,
-        title: item.title,
+        title: decodeMultipartFilename(item.title),
         snippet: item.snippet,
         rank: item.rank,
         createdAt: item.createdAt.toISOString(),

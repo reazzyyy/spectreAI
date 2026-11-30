@@ -33,6 +33,7 @@ import {
   sha256Hex,
 } from "./local-object-storage.js";
 import { AiJobsService } from "./ai-jobs.service.js";
+import { decodeMultipartFilename } from "./multipart-filename.js";
 import { assertRateLimit } from "../http/rate-limit.js";
 
 export interface UploadedDocumentFile {
@@ -173,7 +174,9 @@ export class DocumentsService {
     workspaceId: string,
     file: UploadedDocumentFile,
   ): Promise<DocumentRecord> {
-    const originalFileName = (file.originalname || "").trim() || "upload.bin";
+    const originalFileName = decodeMultipartFilename(
+      (file.originalname || "").trim() || "upload.bin",
+    );
     const validated = validateDocumentBytes(file.buffer, originalFileName);
     if (!validated || file.size !== file.buffer.byteLength) {
       throw new UnprocessableEntityException();
