@@ -70,7 +70,7 @@
 
 - [x] 6A-0: `search_tsv` + GIN on `document_extractions` (`docs/35`). No search API and no `searchEligible` flip
 - [x] 6A-1: `document.search_publish` sets `searchEligible` once; extract does not. Search API is still 6A-2
-- [ ] 6A-2: `GET /workspaces/:id/search` with ACL in SQL and a cursor
+- [x] 6A-2: `GET /workspaces/:id/search` with ACL in SQL and a cursor. UI is still 6A-3
 - [ ] 6A-3: search field in documents and the project
 - [ ] 6A-4: Russian golden set and the synonym limitation in AS-IS
 - [x] D-035–D-042 recorded. O-012 closed by D-039. S5, S7, S8, S10, and the safe S0 jobs are in code

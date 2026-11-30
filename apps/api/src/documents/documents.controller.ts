@@ -23,6 +23,11 @@ import { randomUUID } from "node:crypto";
 import { ACTOR_CONTEXT, type ActorContext } from "../auth/actor-context.js";
 import { ActorGuard } from "../auth/actor.guard.js";
 import { decodeCursor, encodeCursor, parseLimit } from "../http/cursor.js";
+import {
+  decodeSearchCursor,
+  encodeSearchCursor,
+  parseSearchLimit,
+} from "./search-query.js";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENTS_PER_UPLOAD } from "./file-limits.js";
 import { DocumentsService } from "./documents.service.js";
 
@@ -75,6 +80,31 @@ export class DocumentsController {
       throw new UnauthorizedException();
     }
     return this.actor;
+  }
+
+  @Get("workspaces/:workspaceId/search")
+  async search(
+    @Param("workspaceId") workspaceId: string,
+    @Query("q") query: string | string[] | undefined,
+    @Query("cursor") cursorRaw?: string,
+    @Query("limit") limitRaw?: string,
+  ) {
+    const page = await this.documents.search(this.requireActor(), workspaceId, {
+      q: typeof query === "string" ? query : undefined,
+      limit: parseSearchLimit(limitRaw),
+      cursor: decodeSearchCursor(cursorRaw),
+    });
+    return {
+      items: page.items.map((item) => ({
+        documentId: item.documentId,
+        documentVersionId: item.documentVersionId,
+        title: item.title,
+        snippet: item.snippet,
+        rank: item.rank,
+        createdAt: item.createdAt.toISOString(),
+      })),
+      nextCursor: page.nextCursor ? encodeSearchCursor(page.nextCursor) : null,
+    };
   }
 
   @Get("workspaces/:workspaceId/documents")

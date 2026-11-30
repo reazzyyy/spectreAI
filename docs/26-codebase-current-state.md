@@ -80,7 +80,7 @@ spectreAI/
 | Clients | `src/clients/*` | list/create/get/patch под `ActorGuard`; Prisma store + `ClientAccess` |
 | Matters | `src/matters/*` | list/create/get/patch под `ActorGuard`; Prisma store + `MatterAccess` |
 | Workspaces | `src/workspaces/*` | list/create PERSONAL\|TEAM/get/patch, members, matter links под `ActorGuard` + `WorkspaceAccess` |
-| Documents | `src/documents/*` | list/upload/get/download; two-phase upload; extract enqueue; `LocalObjectStorage`; disk multipart |
+| Documents | `src/documents/*` | list/upload/get/download; two-phase upload; extract enqueue; workspace FTS search; `LocalObjectStorage`; disk multipart |
 | Worker | `src/worker/ai-jobs-worker.ts` | One BullMQ consumer for `document.extract`, `chat.generate`, and `document.search_publish`. Extract retries use BullMQ backoff; parser errors are not `timed_out`. A `running` extract older than the 120s lease is reclaimed or `timed_out`, so the document does not stay `processing`. Before the final write, chat and extract re-check that the actor still has an active organization membership; extract also re-checks the uploader's content-write role. A revoke ends the job as `failed` / `ACL_REVOKED` and does not publish the answer or the extraction. After a successful extract the worker enqueues `document.search_publish` for that version. The publish job sets `searchEligible` only when the version is still current, the text is non-empty, and the uploader may still write. A failed publish leaves the document `ready` and the flag false |
 | Chat | `src/chat/*` | Conversations/messages/generations HTTP; Outbox publisher claims one row; ChatJobProcessor claims one running attempt (30s lease). History is the last 50 unambiguous messages at or before `userMessageId`, then trimmed to an 8000-character input budget. One assistant message per generation |
 | Audit | `src/audit/*` | Thin `audit_events` append. Runtime: SELECT/INSERT своей org, без UPDATE/DELETE. `system_event` (нет org, в том числе logout без сессии) не виден ни одному тенанту. Logout с сессией пишет `organizationId`. |
@@ -202,6 +202,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 | DELETE | `/organizations/:organizationId/invitations/:id` | сессия Owner + CSRF | Invitation revoked | `401`; `404` |
 | POST | `/invitations/accept` | CSRF if session; new user: password | `{ organizationId, userId, role }` | `404`; `403`; `422` |
 | GET | `/workspaces/:workspaceId/documents` | сессия + content read | `{ items, nextCursor }` | `401`; `404` |
+| GET | `/workspaces/:workspaceId/search` | сессия + content read | `{ items: [{ documentId, documentVersionId, title, snippet, rank, createdAt }], nextCursor }` | `401`; `404`; `422` |
 | POST | `/workspaces/:workspaceId/documents` | сессия + CSRF + content mutate; multipart `files` (disk temp) | `{ items }` (`201`); status → processing after enqueue | `401`; `403 CSRF`; `404`; `422`; `413 PAYLOAD_TOO_LARGE`; `429 RATE_LIMITED` |
 | GET | `/documents/:documentId` | сессия + content read | Document (без `storageKey`) | `401`; `404` |
 | GET | `/documents/:documentId/download` | сессия + content read | binary + disposition | `401`; `404` |
@@ -219,6 +220,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 Тело Member: `{ id, organizationId, workspaceId, userId, role, status }` (`role`: `EDITOR` \| `VIEWER`; `status`: `ACTIVE` \| `REVOKED`).  
 Тело Document: `{ id, organizationId, workspaceId, title, status, originalFileName, mimeType, byteSize, checksumSha256, uploadedByUserId, createdAt, updatedAt }`. После успешного upload+enqueue типично `processing`; `ready` / `processing_failed` после worker. `storageKey` **не** отдаётся.  
 `organizationId` / `ownerUserId` только из сессии. Hard `DELETE` Client/Matter/Workspace/Document **нет**. Удаление без второго confirmer запрещено решением **D-039**; в коде guard ещё не заложен.  
+Поиск: `GET /workspaces/:workspaceId/search?q=&cursor=&limit=`. `q` обязателен, 1…512 символов, без NUL, иначе `422`. `limit` по умолчанию 20, максимум 50. Курсор по `(rank, createdAt, id)`. В выдаче только текущая версия с `searchEligible` и статусом вне `deletion_pending` / `deleted` / `archived`. Фильтр организации, workspace и чтения контента стоит в том же SQL (**D-032**). Чужой workspace — `404`. Сниппет — обычный текст, без `storageKey` и без полного `textContent`. Запрос и сниппет не логируются.  
 Локальный storage: `DOCUMENT_STORAGE_ROOT` — scaffold (**O-003**). Worker: `worker:ai` (Synthetic chat only; `worker:extract` и `worker:chat` — тот же dispatcher). Outbox publisher drains `chat.generate`, `document.extract`, and `document.search_publish`. Sweeper: `sweep:uploading`. Успешный extract сам не ставит `searchEligible` (**D-034**); это делает `document.search_publish`.  
 Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. AV (**FILE-010**) не включён.
 
@@ -314,8 +316,8 @@ Workflow: `.github/workflows/ci.yml`.
 - MFA/SSO (**O-008** / **W-013** — не в MVP), self-registration (**W-012** запрещает public self-reg), email verify, recovery, logout-all, session list.
 - Email delivery provider для invitations; полный `docs/12` (password policy product confirmation, idle timeout, logout-all, session list).
 - Hard delete Client/Matter/Workspace; полный W-020 (сверх текущих tenant/document policies); ACL матрица `docs/07` в коде; admin grant; ownership transfer.
-- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиска по API ещё нет.
-- Chunks; search API; embeddings; pgvector/HNSW; hybrid retrieval/RRF (**Phase 6**; спека `docs/33` и срез `docs/35`; Gate B / FILE-009 OPEN). GIN по `document_extractions.search_tsv` уже есть. `ready` после extract не означает поиск, пока `document.search_publish` не поставил `searchEligible` (**D-033** / **D-034**). Синонимы и точный поиск реквизитов не входят в 6A.
+- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиск workspace есть. Поля поиска в UI ещё нет.
+- Chunks; embeddings; pgvector/HNSW; hybrid retrieval/RRF (**Phase 6**; спека `docs/33` и срез `docs/35`; Gate B / FILE-009 OPEN). GIN по `document_extractions.search_tsv` уже есть. Workspace FTS отвечает `GET /workspaces/:workspaceId/search`. `ready` после extract не означает поиск, пока `document.search_publish` не поставил `searchEligible` (**D-033** / **D-034**). Синонимы и точный поиск реквизитов не входят в 6A. Поля поиска в UI ещё нет.
 - LegalAct* / normative ingestion / temporal legal retrieval (**PROPOSED** пакет `docs/ai/retrieval/`; **O-006** OPEN) — в коде нет.
 - OCR success path (**O-004**); production object storage (**O-003**).
 - OpenAI adapter (запрещён до O-002; целевой провайдер D-015).
