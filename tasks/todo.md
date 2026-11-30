@@ -72,7 +72,7 @@
 - [x] 6A-1: `document.search_publish` sets `searchEligible` once; extract does not. Search API is still 6A-2
 - [x] 6A-2: `GET /workspaces/:id/search` with ACL in SQL and a cursor. UI is still 6A-3
 - [x] 6A-3: search field in documents and the project. Russian golden set is still 6A-4
-- [ ] 6A-4: Russian golden set and the synonym limitation in AS-IS
+- [x] 6A-4: Russian golden set. Snowball misses are recorded in AS-IS; synonyms stay unresolved
 - [x] D-035–D-042 recorded. O-012 closed by D-039. S5, S7, S8, S10, and the safe S0 jobs are in code
 - [x] D-042 explicit `APP_ENV`; dev token hidden on production, staging, and preview
 - [x] S5 login and session resolve use spectre_auth (D-036). Invites, audit, and job enqueue still use the migrator

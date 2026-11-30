@@ -21,12 +21,12 @@
 | ID | Пробел | Срез | Статус |
 |---|---|---|---|
 | P6-03 | Structure parser (heading/clause/paragraph/offsets) | 6A | open |
-| P6-04 | Русскоязычный FTS + exact identifier path. `search_tsv`, GIN, publish, search API и поле поиска есть; exact path и golden-набор нет | 6A | partial |
+| P6-04 | Русскоязычный FTS + exact identifier path. Golden-набор фиксирует склонения и промахи `snowball`; exact path и словарь синонимов нет | 6A | partial |
 | P6-05 | EmbeddingProvider + выбранная модель/dimensions | Gate B → 6B | blocked (Gate B) |
 | P6-06 | pgvector migration + HNSW benchmark | Gate B → 6B | blocked (Gate B) |
 | P6-07 | RRF / reranking / context builder / citation validator | 6B / optional | open |
 | P6-08 | Search ACL tests, cache invalidation, delete tombstone | 6A+ | open |
-| P6-09 | Golden set + retrieval regression (Recall@K, MRR, nDCG) | 6A+ | open |
+| P6-09 | Морфологический golden-набор есть (`fts-golden.test.ts`). Recall@K, MRR и nDCG ещё нет | 6A+ | open |
 
 ## Открытые решения (не кодировать закрытие)
 
