@@ -112,6 +112,7 @@ describe("ai-jobs shared dispatcher", () => {
       await events.close();
     }
     if (prisma) {
+      await prisma.outboxEvent.deleteMany({ where: { organizationId: orgId } });
       await prisma.messageSource.deleteMany({ where: { organizationId: orgId } });
       await prisma.contextSnapshotItem.deleteMany({ where: { organizationId: orgId } });
       await prisma.aiGeneration.updateMany({

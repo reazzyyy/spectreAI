@@ -8,6 +8,7 @@ import {
 import { AI_JOBS_QUEUE, bullmqRedisConnection } from "../queue/ai-jobs.queue.js";
 import type { AiJobHandler } from "../queue/ai-job-dispatch.js";
 import { ExtractJobProcessor } from "./extract-job.processor.js";
+import { SearchPublishJobProcessor } from "./search-publish-job.processor.js";
 
 /**
  * A missing field stays undefined. A non-string value becomes "" so it cannot
@@ -34,9 +35,9 @@ export interface StartAiJobsWorkerOptions {
 
 /**
  * One consumer for the shared ai-jobs queue.
- * Both document.extract and chat.generate are handled here. A second process
- * started from worker:extract or worker:chat runs this same dispatcher, so it
- * cannot acknowledge a foreign job by returning early.
+ * document.extract, chat.generate, and document.search_publish are handled here.
+ * A second process started from worker:extract or worker:chat runs this same
+ * dispatcher, so it cannot acknowledge a foreign job by returning early.
  */
 export async function startAiJobsWorker(
   options: StartAiJobsWorkerOptions,
@@ -44,6 +45,7 @@ export async function startAiJobsWorker(
   const queueName = options.queueName ?? AI_JOBS_QUEUE;
   const extract = options.extract ?? new ExtractJobProcessor();
   const chat = new ChatJobProcessor();
+  const searchPublish = new SearchPublishJobProcessor();
   const worker = new Worker(
     queueName,
     async (job: Job) => {
@@ -58,6 +60,7 @@ export async function startAiJobsWorker(
         payloadDocumentId,
         extract,
         chat,
+        searchPublish,
       });
     },
     {

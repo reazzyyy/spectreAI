@@ -10,6 +10,7 @@ import type { PrismaClient } from "@spectre/db";
 import { Queue } from "bullmq";
 import { PrismaService } from "../db/prisma.service.js";
 import { EXTRACT_JOB_TYPE } from "../documents/extract-limits.js";
+import { SEARCH_PUBLISH_JOB_TYPE } from "../documents/search-publish.js";
 import { deliverOutboxJob } from "../queue/deliver-outbox-job.js";
 import { AI_JOBS_QUEUE_TOKEN } from "../queue/ai-jobs.tokens.js";
 import { CHAT_GENERATE_OUTBOX_EVENT } from "./chat.constants.js";
@@ -61,7 +62,11 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.timer = setInterval(() => {
-      void this.publishPending(BATCH, [CHAT_GENERATE_OUTBOX_EVENT, EXTRACT_JOB_TYPE]).catch(
+      void this.publishPending(BATCH, [
+        CHAT_GENERATE_OUTBOX_EVENT,
+        EXTRACT_JOB_TYPE,
+        SEARCH_PUBLISH_JOB_TYPE,
+      ]).catch(
         (error: unknown) => {
           this.log.warn(
             `outbox poll failed: ${error instanceof Error ? error.message : "unknown"}`,
@@ -88,7 +93,11 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
    */
   async publishPending(
     limit = BATCH,
-    eventTypes: readonly string[] = [CHAT_GENERATE_OUTBOX_EVENT, EXTRACT_JOB_TYPE],
+    eventTypes: readonly string[] = [
+      CHAT_GENERATE_OUTBOX_EVENT,
+      EXTRACT_JOB_TYPE,
+      SEARCH_PUBLISH_JOB_TYPE,
+    ],
     organizationId?: string,
   ): Promise<number> {
     if (!this.queue) {

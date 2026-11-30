@@ -9,6 +9,7 @@ import {
   EXTRACT_RUNNING_LEASE_MS,
   EXTRACT_TIMEOUT_MS,
 } from "../documents/extract-limits.js";
+import { ensureSearchPublishJob } from "../documents/search-publish.js";
 import {
   classifyThrownExtractError,
   ExtractRetryError,
@@ -438,6 +439,7 @@ export class ExtractJobProcessor {
       return;
     }
 
+    let committed = false;
     await prisma.$transaction(async (tx: PrismaClient) => {
       const won = await tx.aiJob.updateMany({
         where: { id: input.jobId, status: "running", attemptCount: input.attempt },
@@ -476,6 +478,23 @@ export class ExtractJobProcessor {
         where: { id: input.documentId },
         data: { status: "ready" },
       });
+      committed = true;
     });
+    if (!committed) {
+      return;
+    }
+
+    try {
+      await ensureSearchPublishJob(prisma, {
+        organizationId: input.organizationId,
+        workspaceId: document.workspaceId,
+        documentId: input.documentId,
+        documentVersionId: input.versionId,
+        createdByUserId: job.createdByUserId,
+      });
+    } catch {
+      // Extract is already ready. A later ensureSearchPublishJob for this
+      // version is idempotent (D-027) and must not fail the extract (D-034).
+    }
   }
 }

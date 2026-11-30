@@ -1,6 +1,7 @@
 import { createPrismaClient, type PrismaClient } from "@spectre/db";
 import { CHAT_GENERATE_JOB_TYPE } from "../chat/chat.constants.js";
 import { EXTRACT_JOB_TYPE } from "../documents/ai-jobs.service.js";
+import { SEARCH_PUBLISH_JOB_TYPE } from "../documents/search-publish.js";
 
 /** BullMQ name or payload type does not match the PostgreSQL AIJob row. */
 export const JOB_TYPE_MISMATCH = "JOB_TYPE_MISMATCH";
@@ -44,6 +45,8 @@ export interface DispatchAiJobInput {
   payloadDocumentId?: string;
   extract: AiJobHandler;
   chat: AiJobHandler;
+  /** Present on the production worker. A missing handler fails the row closed. */
+  searchPublish?: AiJobHandler;
   prisma?: PrismaClient;
 }
 
@@ -89,6 +92,15 @@ export async function dispatchAiJob(input: DispatchAiJobInput): Promise<void> {
     }
     if (aiJob.type === CHAT_GENERATE_JOB_TYPE) {
       await input.chat.process(aiJob.id);
+      return;
+    }
+    if (aiJob.type === SEARCH_PUBLISH_JOB_TYPE) {
+      const searchPublish = input.searchPublish;
+      if (!searchPublish) {
+        await failAiJob(prisma, aiJob.id, UNKNOWN_JOB_TYPE);
+        return;
+      }
+      await searchPublish.process(aiJob.id);
       return;
     }
     await failAiJob(prisma, aiJob.id, UNKNOWN_JOB_TYPE);

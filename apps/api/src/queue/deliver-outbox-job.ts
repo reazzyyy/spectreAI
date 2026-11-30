@@ -6,6 +6,7 @@ import {
   EXTRACT_MAX_ATTEMPTS,
   EXTRACT_RETRY_BACKOFF_MS,
 } from "../documents/extract-limits.js";
+import { SEARCH_PUBLISH_JOB_TYPE } from "../documents/search-publish.js";
 
 const TERMINAL = new Set(["succeeded", "cancelled", "failed", "timed_out"]);
 
@@ -29,7 +30,11 @@ export async function deliverOutboxJob(
   const payload = readPayload(event.payload);
   const jobId = payload.jobId ?? event.aggregateId;
   const type = payload.type ?? event.eventType;
-  if (type !== EXTRACT_JOB_TYPE && type !== CHAT_GENERATE_JOB_TYPE) {
+  if (
+    type !== EXTRACT_JOB_TYPE &&
+    type !== CHAT_GENERATE_JOB_TYPE &&
+    type !== SEARCH_PUBLISH_JOB_TYPE
+  ) {
     return "retry";
   }
   if (jobId.trim() === "") {
@@ -40,7 +45,7 @@ export async function deliverOutboxJob(
     const existing = await queue.getJob(jobId);
     if (!existing) {
       const row =
-        type === EXTRACT_JOB_TYPE
+        type === EXTRACT_JOB_TYPE || type === SEARCH_PUBLISH_JOB_TYPE
           ? await prisma.aiJob.findUnique({ where: { id: jobId } })
           : null;
       if (row && TERMINAL.has(row.status)) {
@@ -83,7 +88,7 @@ async function jobOptions(
     removeOnComplete: 100,
     removeOnFail: 100,
   };
-  if (type === EXTRACT_JOB_TYPE) {
+  if (type === EXTRACT_JOB_TYPE || type === SEARCH_PUBLISH_JOB_TYPE) {
     options.attempts = maxAttempts && maxAttempts > 0 ? maxAttempts : EXTRACT_MAX_ATTEMPTS;
     options.backoff = { type: "exponential", delay: EXTRACT_RETRY_BACKOFF_MS };
   }
