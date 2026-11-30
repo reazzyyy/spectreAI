@@ -49,7 +49,7 @@ describe("ProjectBar", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("tab", { name: /Документы/i })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: /Документы/i })).toBeEnabled();
     expect(screen.getByRole("tab", { name: /Исследования/i })).toBeDisabled();
     expect(screen.getByRole("tab", { name: /Черновики/i })).toBeDisabled();
 

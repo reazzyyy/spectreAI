@@ -116,7 +116,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - **UI-референс:** каталог `designSpectreAI/` (Figma Make) — только визуальный/IA ориентир. В runtime `@spectre/web` **не** импортируется. UI «Проект» = API/сущность **Workspace**. Перенос — переписывание под FSD + SCSS Modules (D-023/D-024), не копипаст прототипа (Tailwind, hash-routing, demo-context, `sim`).
 - `/matters`, `/matters/[id]` — list/create/edit Matter (`GET/POST/PATCH`).
 - `/clients`, `/clients/[id]` — list/create/edit Client (`GET/POST/PATCH`).
-- `/documents` — library + multipart upload в выбранный Workspace (DOC-01/02 thin); без preview/OCR.
+- `/documents` — library + multipart upload в выбранный Workspace и поиск по обработанному тексту; без preview/OCR.
 - `/organization` — Make Organization page (1240): boundary banner, staff search/list with avatars, Owner invite dialog + invite table (resend/revoke); role patch admin|member (SEC-01/SEC-03). Admin grant / offboard / TEAM admin list — не в этом срезе.
 - `/invite/accept` — принять приглашение (токен + пароль для нового пользователя; существующий — с сессией, без пароля); без product shell.
 - Matter/Workspace edit forms: optional `clientId` link/unlink (CRM + WS-07).
@@ -316,8 +316,8 @@ Workflow: `.github/workflows/ci.yml`.
 - MFA/SSO (**O-008** / **W-013** — не в MVP), self-registration (**W-012** запрещает public self-reg), email verify, recovery, logout-all, session list.
 - Email delivery provider для invitations; полный `docs/12` (password policy product confirmation, idle timeout, logout-all, session list).
 - Hard delete Client/Matter/Workspace; полный W-020 (сверх текущих tenant/document policies); ACL матрица `docs/07` в коде; admin grant; ownership transfer.
-- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиск workspace есть. Поля поиска в UI ещё нет.
-- Chunks; embeddings; pgvector/HNSW; hybrid retrieval/RRF (**Phase 6**; спека `docs/33` и срез `docs/35`; Gate B / FILE-009 OPEN). GIN по `document_extractions.search_tsv` уже есть. Workspace FTS отвечает `GET /workspaces/:workspaceId/search`. `ready` после extract не означает поиск, пока `document.search_publish` не поставил `searchEligible` (**D-033** / **D-034**). Синонимы и точный поиск реквизитов не входят в 6A. Поля поиска в UI ещё нет.
+- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиск workspace есть на `/documents` и на вкладке «Документы» проекта. Русский golden-набор ещё нет.
+- Chunks; embeddings; pgvector/HNSW; hybrid retrieval/RRF (**Phase 6**; спека `docs/33` и срез `docs/35`; Gate B / FILE-009 OPEN). GIN по `document_extractions.search_tsv` уже есть. Workspace FTS отвечает `GET /workspaces/:workspaceId/search` и показан полем поиска в документах и в проекте. `ready` после extract не означает поиск, пока `document.search_publish` не поставил `searchEligible` (**D-033** / **D-034**). Синонимы и точный поиск реквизитов не входят в 6A. Русский golden-набор ещё нет.
 - LegalAct* / normative ingestion / temporal legal retrieval (**PROPOSED** пакет `docs/ai/retrieval/`; **O-006** OPEN) — в коде нет.
 - OCR success path (**O-004**); production object storage (**O-003**).
 - OpenAI adapter (запрещён до O-002; целевой провайдер D-015).

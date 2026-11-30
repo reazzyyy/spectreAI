@@ -40,8 +40,7 @@ const TABS: {
   {
     id: "docs",
     label: "Документы",
-    enabled: false,
-    title: "Документы проекта — в следующем срезе",
+    enabled: true,
   },
   {
     id: "research",
