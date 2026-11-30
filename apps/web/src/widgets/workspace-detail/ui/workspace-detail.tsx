@@ -6,10 +6,11 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { conversationListQueryOptions } from "@/entities/conversation";
 import { workspaceDetailQueryOptions } from "@/entities/workspace";
 import { EditWorkspaceForm } from "@/features/edit-workspace";
+import { DocumentSearch } from "@/features/search-documents";
 import { WorkspaceMembersPanel } from "@/features/manage-workspace-members";
 import { WorkspaceMattersPanel } from "@/features/manage-workspace-matters";
 import { flattenListPages, isApiError, loadedCountLabel } from "@/shared/api";
-import { Button, StateCard } from "@/shared/ui";
+import { Button, PageHead, StateCard } from "@/shared/ui";
 import { ChatWorkspace } from "./chat-workspace";
 import {
   ProjectBar,
@@ -113,6 +114,18 @@ export function WorkspaceDetail({ workspaceId }: WorkspaceDetailProps) {
             workspaceId={workspaceId}
             listEpoch={chatsListEpoch}
           />
+        ) : null}
+
+        {panel === "tab" && tab === "docs" ? (
+          <>
+            <PageHead
+              compact
+              eyebrow="Материалы проекта"
+              title="Документы"
+              description="Поиск по тексту обработанных документов этого проекта."
+            />
+            <DocumentSearch workspaceId={workspaceId} />
+          </>
         ) : null}
 
         {panel === "access" ? (

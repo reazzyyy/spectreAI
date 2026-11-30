@@ -19,3 +19,18 @@ export interface DocumentListResponse {
   /** Opaque cursor (D-026); null when no further page. */
   nextCursor?: string | null;
 }
+
+/** One ranked hit from GET /workspaces/:id/search. No storage key and no full text. */
+export interface DocumentSearchHit {
+  documentId: string;
+  documentVersionId: string;
+  title: string;
+  snippet: string;
+  rank: number;
+  createdAt: string;
+}
+
+export interface DocumentSearchResponse {
+  items: DocumentSearchHit[];
+  nextCursor?: string | null;
+}

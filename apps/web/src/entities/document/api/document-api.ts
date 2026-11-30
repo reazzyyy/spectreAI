@@ -1,5 +1,9 @@
 import { apiRequest } from "@/shared/api";
-import type { Document, DocumentListResponse } from "../model/types";
+import type {
+  Document,
+  DocumentListResponse,
+  DocumentSearchResponse,
+} from "../model/types";
 
 /** GET /workspaces/:id/documents — content-visible workspace only. */
 export function listWorkspaceDocuments(
@@ -34,5 +38,21 @@ export function uploadWorkspaceDocuments(
   return apiRequest<DocumentListResponse>(
     `/workspaces/${encodeURIComponent(workspaceId)}/documents`,
     { method: "POST", body },
+  );
+}
+
+/** GET /workspaces/:id/search. `q` stays in the query string of this request only, not the page URL. */
+export function searchWorkspaceDocuments(
+  workspaceId: string,
+  input: { q: string; cursor?: string | null; limit?: number },
+): Promise<DocumentSearchResponse> {
+  const params = new URLSearchParams();
+  params.set("q", input.q);
+  params.set("limit", String(input.limit ?? 20));
+  if (input.cursor) {
+    params.set("cursor", input.cursor);
+  }
+  return apiRequest<DocumentSearchResponse>(
+    `/workspaces/${encodeURIComponent(workspaceId)}/search?${params.toString()}`,
   );
 }

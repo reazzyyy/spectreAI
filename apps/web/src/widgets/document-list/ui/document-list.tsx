@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { workspaceDocumentsQueryOptions } from "@/entities/document";
 import { workspacesListQueryOptions } from "@/entities/workspace";
 import { UploadDocumentForm } from "@/features/upload-document";
+import { DocumentSearch } from "@/features/search-documents";
 import { flattenListPages, isApiError } from "@/shared/api";
 import { statusLabel } from "@/shared/lib";
 import { Button, Page, PageHead, Select } from "@/shared/ui";
@@ -32,7 +33,7 @@ export function DocumentList() {
     <Page>
       <PageHead
         title="Документы"
-        description="Загрузка PDF, DOCX и TXT в проект. Обработка текста и OCR — в следующих срезах; сейчас сохраняется оригинал со статусом uploaded."
+        description="Загрузка PDF, DOCX и TXT в проект. Поиск идёт по уже обработанному тексту."
       />
 
       <div className={styles.layout}>
@@ -66,6 +67,10 @@ export function DocumentList() {
               </Button>
             ) : null}
           </div>
+
+          {effectiveWorkspaceId ? (
+            <DocumentSearch key={effectiveWorkspaceId} workspaceId={effectiveWorkspaceId} />
+          ) : null}
 
           <h2 id="document-list-title" className={styles.sectionTitle}>
             Файлы проекта

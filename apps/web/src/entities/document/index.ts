@@ -1,7 +1,16 @@
-export type { Document, DocumentListResponse } from "./model/types";
+export type {
+  Document,
+  DocumentListResponse,
+  DocumentSearchHit,
+  DocumentSearchResponse,
+} from "./model/types";
 export {
   listWorkspaceDocuments,
   fetchDocument,
   uploadWorkspaceDocuments,
+  searchWorkspaceDocuments,
 } from "./api/document-api";
-export { workspaceDocumentsQueryOptions } from "./api/document-queries";
+export {
+  workspaceDocumentsQueryOptions,
+  workspaceSearchQueryOptions,
+} from "./api/document-queries";

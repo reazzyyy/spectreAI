@@ -3,7 +3,7 @@
 **Статус:** живой рабочий план. Его можно менять и дополнять. Это не подтверждённое продуктовое решение и не описание уже написанного кода.  
 **Дата редакции:** 2026-11-26  
 **Опора:** `docs/decisions-log.md` (D-001–D-034, W-001–W-020, O-001–O-012, H-001–H-005), `docs/05-mvp-acceptance.md`, AS-IS `docs/26-codebase-current-state.md`.  
-**Детальный срез:** `tasks/plan.md` / `tasks/todo.md`. 5A–5B, тонкий chat UI и DocumentVersion v1 уже в `main`. Поиск: `search_tsv`, `document.search_publish` и `GET /workspaces/:id/search` есть (`docs/35`); поля поиска в UI ещё нет. FILE-009, Gate B и O-002 открыты. Аудит надёжности 2026-11-17 — `docs/2026-11-17-spectreai-integrated-algorithm-and-contract-audit.md` (**AUDIT**); инструкция к нему — `docs/2026-11-17-cursor-p0-reliability-implementation-instructions.md` (**PROPOSED**). Оба описывают архив, не сегодняшний код.
+**Детальный срез:** `tasks/plan.md` / `tasks/todo.md`. 5A–5B, тонкий chat UI и DocumentVersion v1 уже в `main`. Поиск: `search_tsv`, `document.search_publish`, `GET /workspaces/:id/search` и поле поиска в документах и проекте есть (`docs/35`); русский golden-набор ещё нет. FILE-009, Gate B и O-002 открыты. Аудит надёжности 2026-11-17 — `docs/2026-11-17-spectreai-integrated-algorithm-and-contract-audit.md` (**AUDIT**); инструкция к нему — `docs/2026-11-17-cursor-p0-reliability-implementation-instructions.md` (**PROPOSED**). Оба описывают архив, не сегодняшний код.
 
 Если журнал решений и этот план расходятся, приоритет у журнала. Новое CONFIRMED сначала попадает в `docs/decisions-log.md`, затем сюда сдвигается соответствующее ворота.
 
@@ -146,7 +146,7 @@
 
 **Цель.** Полнотекстовый поиск PostgreSQL возвращает только фрагменты, которые актёр может читать в момент запроса. Отзыв членства виден в следующем поиске.
 
-**Спецификация (PROPOSED):** `docs/33-phase6-rag-implementation-specification.md`, срез реализации `docs/35`. DocumentVersion v1 в `main` (#51). `search_tsv`, GIN, `document.search_publish` и workspace search API есть. Чанки и вектор не начаты. UI поиска ещё нет. Gate B и FILE-009 открыты.
+**Спецификация (PROPOSED):** `docs/33-phase6-rag-implementation-specification.md`, срез реализации `docs/35`. DocumentVersion v1 в `main` (#51). `search_tsv`, GIN, `document.search_publish`, workspace search API и поле поиска есть. Чанки и вектор не начаты. Русский golden-набор ещё нет. Gate B и FILE-009 открыты.
 
 **Ворота B.** Векторный слой `pgvector` включается после выбора модели embeddings. Если модель внешняя — только вместе с закрытием **O-002**. **FILE-009** chunking остаётся OPEN до benchmark + явного выбора. До этого в AS-IS честно: FTS может появиться в 6A, вектор ещё нет, хотя **D-018** требует оба к полному MVP.
 
