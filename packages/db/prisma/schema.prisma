@@ -419,7 +419,8 @@ model DocumentVersion {
   storageKey       String    @map("storage_key")
   uploadedByUserId String    @map("uploaded_by_user_id") @db.Uuid
   uploadedBy       User      @relation("DocumentVersionUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
-  /// False until an explicit FTS publication slice. Extraction success must not flip this (D-033, D-034).
+  /// False until document.search_publish admits this version (D-033, D-034).
+  /// Extraction success must not flip this.
   searchEligible   Boolean   @default(false) @map("search_eligible")
   createdAt        DateTime  @default(now()) @map("created_at")
   currentFor       Document? @relation("DocumentCurrentVersion")

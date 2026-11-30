@@ -14,7 +14,7 @@ Prisma 7 schema, migrations, and runtime client factory (**D-009**, Workspace, d
 - Matter→Client and Workspace→Client FKs are composite on `(organizationId, clientId)`.
 - Document metadata (Phase 3 thin); binary in private storage by `storageKey`.
 - Chat (Phase 5A–5B): Conversation, Message, AiGeneration, OutboxEvent scaffold, ContextSnapshot conversation_only + MessageSource. Partial unique index: one assistant message per generation.
-- DocumentVersion (Phase 6A): immutable file version 1 on upload; extraction binds `documentVersionId`. `searchEligible` stays false until a later publish job (**D-033**, **D-034**).
+- DocumentVersion (Phase 6A): immutable file version 1 on upload; extraction binds `documentVersionId`. `searchEligible` stays false until `document.search_publish` succeeds (**D-033**, **D-034**). Extract does not set the flag.
 - `document_extractions.search_tsv` is a SQL-only stored `tsvector` (`russian`, first 200000 characters) with a GIN index. It is not a Prisma field. The column does not make a document searchable.
 - No grant or MFA/SSO models yet. JOB-012 / CTX-* remain OPEN in the journal.
 
