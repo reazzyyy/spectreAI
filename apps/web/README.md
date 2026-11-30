@@ -1,6 +1,6 @@
 # `@spectre/web`
 
-Next.js App Router. Port: `3001`.
+Next.js 16.4.6 App Router. Port: `3001`.
 
 **Architecture (CONFIRMED):** Feature-Sliced Design — **D-023**, `docs/21-frontend-architecture.md`, `docs/adr/ADR-0002-frontend-fsd.md`.  
 Import direction: `app → widgets → features → entities → shared`.

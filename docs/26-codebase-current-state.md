@@ -40,7 +40,7 @@ spectreAI/
 ├── .github/workflows/ci.yml  PR/main: migrate + pnpm test (Postgres + Redis services)
 ├── apps/
 │   ├── api/          @spectre/api    NestJS, префикс /api/v1, порт 3000
-│   └── web/          @spectre/web    Next.js shell, порт 3001
+│   └── web/          @spectre/web    Next.js 16.4.6 shell, порт 3001
 ├── packages/
 │   ├── access/       @spectre/access Client/Matter/Workspace/Document/Conversation ACL
 │   ├── ai-gateway/   @spectre/ai-gateway SyntheticAIProvider + AiGateway

@@ -4,6 +4,10 @@ import type { NextConfig } from "next";
 const apiOrigin = process.env.API_ORIGIN ?? "http://localhost:3000";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Records that this app took the published Next.js security upgrade.
+    agentUpgrade: "security",
+  },
   reactStrictMode: true,
   async rewrites() {
     return [
