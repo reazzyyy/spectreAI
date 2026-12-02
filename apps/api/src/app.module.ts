@@ -7,7 +7,7 @@ import {
   MatterAccess,
   WorkspaceAccess,
 } from "@spectre/access";
-import { AiGateway } from "@spectre/ai-gateway";
+import { AiGateway, createGatewayFromEnv } from "@spectre/ai-gateway";
 import type { Request } from "express";
 import { AiController } from "./ai/ai.controller.js";
 import { AiUsageService } from "./ai/ai-usage.service.js";
@@ -147,7 +147,7 @@ import { WorkspacesService } from "./workspaces/workspaces.service.js";
     DocumentsService,
     InvitationsService,
     OrganizationMembersService,
-    { provide: AiGateway, useFactory: () => new AiGateway() },
+    { provide: AiGateway, useFactory: () => createGatewayFromEnv() },
     { provide: "AI_JOBS_QUEUE_NAME", useValue: AI_JOBS_QUEUE },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],

@@ -251,9 +251,8 @@ export class ChatJobProcessor {
               inputTokens: result.usage.inputTokens,
               outputTokens: result.usage.outputTokens,
               durationMs,
-              // Synthetic runs in-process and is free; external cost lands post-O-002.
-              cost: 0,
-              costCurrency: "RUB",
+              cost: result.cost?.amount ?? null,
+              costCurrency: result.cost?.currency ?? null,
               completedAt: new Date(),
             },
           });

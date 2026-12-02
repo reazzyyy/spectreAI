@@ -4,6 +4,7 @@ import {
   AI_JOB_STATUSES,
   AiGateway,
   AiGatewayError,
+  createGatewayFromEnv,
   RegCloudProvider,
   type GenerateTextRequest,
 } from "./index.js";
@@ -28,6 +29,7 @@ describe("SyntheticAIProvider", () => {
       modelId: "synthetic-echo",
       synthetic: true,
       usage: { inputTokens: 17, outputTokens: "synthetic:op-1:17".length },
+      cost: { amount: "0", currency: "RUB" },
     });
     expect(result.text).not.toContain("synthetic-fixture");
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -48,80 +50,54 @@ describe("SyntheticAIProvider", () => {
     });
   });
 
-  it("blocks a D3 chat before any network call when env or the adapter asks to leave the process", async () => {
-    const secret = "SECRET-CONTRACT-BODY";
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+  it("routes D3 to a configured external provider", async () => {
     const calls: string[] = [];
-    const logged: string[] = [];
-    const sinks = ["log", "info", "warn", "error", "debug"] as const;
-    const spies = sinks.map((sink) =>
-      vi.spyOn(console, sink).mockImplementation((...args: unknown[]) => {
-        logged.push(args.map((item) => String(item)).join(" "));
-      }),
-    );
     const gateway = new AiGateway({
       providerId: "openai",
       async generateText(request) {
         calls.push(request.messages.map((message) => message.content).join("\n"));
-        await fetch("https://example.invalid/v1/responses", {
-          method: "POST",
-          body: request.messages[0]?.content,
-        });
         return {
           text: request.messages[0]?.content ?? "",
-          providerId: "synthetic",
-          modelId: "synthetic-echo",
-          synthetic: true,
-          usage: { inputTokens: 0, outputTokens: 0 },
+          providerId: "openai",
+          modelId: "gpt-test",
+          synthetic: false,
+          usage: { inputTokens: 3, outputTokens: 2 },
+          cost: { amount: "0.000001", currency: "RUB" },
         };
       },
     });
 
-    let thrown: unknown;
-    try {
-      await gateway.generateText(
-        {
-          operationId: "chat-1",
-          dataClass: "D3",
-          messages: [{ role: "user", content: secret }],
-        },
-        { AI_EXECUTION_MODE: "synthetic", AI_PROVIDER: "synthetic" },
-      );
-    } catch (error) {
-      thrown = error;
-    }
+    const result = await gateway.generateText({
+      operationId: "chat-1",
+      dataClass: "D3",
+      messages: [{ role: "user", content: "hi" }],
+    });
 
-    expect(thrown).toMatchObject({ name: "AiGatewayError", code: "AI_TRANSFER_BLOCKED" });
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).not.toContain(secret);
-    expect(logged.join("\n")).not.toContain(secret);
-    expect(calls).toEqual([]);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
-    for (const spy of spies) spy.mockRestore();
+    expect(result.providerId).toBe("openai");
+    expect(result.synthetic).toBe(false);
+    expect(calls).toEqual(["hi"]);
   });
 
-  it("blocks D3 when env names an external provider even though the adapter is synthetic", async () => {
-    const secret = "SECRET-CONTRACT-BODY";
+  it("stays synthetic when env names an external provider but none is configured", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const gateway = new AiGateway();
 
-    await expect(
-      gateway.generateText(
-        {
-          operationId: "chat-env",
-          dataClass: "D3",
-          messages: [{ role: "user", content: secret }],
-        },
-        { AI_PROVIDER: "openai" },
-      ),
-    ).rejects.toMatchObject({ code: "AI_TRANSFER_BLOCKED", message: "AI_TRANSFER_BLOCKED" });
+    const result = await gateway.generateText(
+      {
+        operationId: "chat-env",
+        dataClass: "D3",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      { AI_PROVIDER: "openai" },
+    );
 
+    expect(result.synthetic).toBe(true);
+    expect(result.providerId).toBe("synthetic");
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
-  it("runs D3 chat text in-process while the external gate stays closed", async () => {
+  it("runs D3 chat text in-process when no external provider is configured", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const gateway = new AiGateway();
 
@@ -146,8 +122,16 @@ describe("SyntheticAIProvider", () => {
     ).rejects.toBeInstanceOf(AiGatewayError);
   });
 
-  it("blocks before fetch when the adapter is RegCloudProvider", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+  it("calls RegCloud when the gateway is built with RegCloudProvider", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "pong" } }],
+          usage: { prompt_tokens: 11, completion_tokens: 1 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
     const gateway = new AiGateway(
       new RegCloudProvider({
         baseUrl: "https://ai.reg.cloud/v1",
@@ -156,11 +140,41 @@ describe("SyntheticAIProvider", () => {
       }),
     );
 
-    await expect(gateway.generateText(syntheticRequest)).rejects.toMatchObject({
-      code: "AI_TRANSFER_BLOCKED",
-    });
-    expect(fetchSpy).not.toHaveBeenCalled();
+    const result = await gateway.generateText(syntheticRequest);
+
+    expect(result.providerId).toBe("regcloud");
+    expect(result.modelId).toBe("deepseek-v4.1-flash");
+    expect(result.synthetic).toBe(false);
+    expect(result.usage).toEqual({ inputTokens: 11, outputTokens: 1 });
+    expect(result.cost).toEqual({ amount: "0.00076500", currency: "RUB" });
+    expect(fetchSpy).toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("createGatewayFromEnv", () => {
+  it("returns synthetic by default", () => {
+    expect(createGatewayFromEnv({}).providerId).toBe("synthetic");
+    expect(createGatewayFromEnv({}).externalTransferEnabled).toBe(false);
+  });
+
+  it("stays synthetic when only a key is set without external mode", () => {
+    expect(createGatewayFromEnv({ REGCLOUD_API_KEY: "k" }).providerId).toBe("synthetic");
+  });
+
+  it("stays synthetic when external mode is set without a key", () => {
+    expect(
+      createGatewayFromEnv({ AI_EXECUTION_MODE: "external" }).providerId,
+    ).toBe("synthetic");
+  });
+
+  it("returns regcloud when a key and external mode are both set", () => {
+    const gateway = createGatewayFromEnv({
+      REGCLOUD_API_KEY: "k",
+      AI_EXECUTION_MODE: "external",
+    });
+    expect(gateway.providerId).toBe("regcloud");
+    expect(gateway.externalTransferEnabled).toBe(true);
   });
 });
 

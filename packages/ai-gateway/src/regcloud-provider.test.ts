@@ -42,6 +42,7 @@ describe("RegCloudProvider", () => {
       modelId: "deepseek-v4.1-flash",
       synthetic: false,
       usage: { inputTokens: 11, outputTokens: 1 },
+      cost: { amount: "0.00076500", currency: "RUB" },
     });
     expect(fetchSpy).toHaveBeenCalledWith(
       "https://ai.reg.cloud/v1/chat/completions",

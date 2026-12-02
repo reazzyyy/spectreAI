@@ -6,6 +6,7 @@ import {
   type DataClass,
   type ExecutionMode,
 } from "./transfer-policy.js";
+import { RegCloudProvider, type RegCloudProviderConfig } from "./regcloud-provider.js";
 
 export const AI_JOB_STATUSES = [
   "queued",
@@ -50,6 +51,8 @@ export interface GenerateTextResult {
     inputTokens: number;
     outputTokens: number;
   };
+  /** Provider-native cost estimate, or null when the model price is unknown. */
+  cost: { amount: string; currency: string } | null;
 }
 
 /**
@@ -81,6 +84,7 @@ export class SyntheticAIProvider {
         inputTokens,
         outputTokens: text.length,
       },
+      cost: { amount: "0", currency: "RUB" },
     };
   }
 }
@@ -92,8 +96,12 @@ export class AiGateway {
     this.provider = provider;
   }
 
-  get providerId(): "synthetic" {
-    return "synthetic";
+  get providerId(): string {
+    return this.provider.providerId;
+  }
+
+  get externalTransferEnabled(): boolean {
+    return this.provider.providerId !== "synthetic";
   }
 
   async generateText(
@@ -115,4 +123,21 @@ interface TextGenerator {
   generateText(request: GenerateTextRequest): Promise<GenerateTextResult>;
 }
 
-export { RegCloudProvider, type RegCloudProviderConfig } from "./regcloud-provider.js";
+/**
+ * Builds the production gateway from env. Reg.cloud is used only when an API key
+ * is configured AND env requests external mode; otherwise the in-process
+ * synthetic provider stays the default. This is the single opt-in switch for
+ * external transfer.
+ */
+export function createGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): AiGateway {
+  const apiKey = env.REGCLOUD_API_KEY?.trim() ?? "";
+  if (apiKey !== "" && requestedExecutionMode(env) === "external") {
+    const baseUrl = env.REGCLOUD_BASE_URL?.trim() || "https://ai.reg.cloud/v1";
+    const modelId = env.REGCLOUD_MODEL_ID?.trim() || "deepseek-v4.1-flash";
+    return new AiGateway(new RegCloudProvider({ baseUrl, apiKey, modelId }));
+  }
+  return new AiGateway();
+}
+
+export { RegCloudProvider, type RegCloudProviderConfig };
+export { estimateRegCloudCost, type CostEstimate } from "./pricing.js";

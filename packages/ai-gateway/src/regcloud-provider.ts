@@ -1,4 +1,5 @@
 import { AiGatewayError } from "./transfer-policy.js";
+import { estimateRegCloudCost } from "./pricing.js";
 import type { GenerateTextRequest, GenerateTextResult } from "./index.js";
 
 /** Constructor config only. The process environment is not read, so tests never see a real key. */
@@ -50,6 +51,11 @@ export class RegCloudProvider {
       modelId: this.cfg.modelId,
       synthetic: false,
       usage: completion.usage,
+      cost: estimateRegCloudCost(
+        this.cfg.modelId,
+        completion.usage.inputTokens,
+        completion.usage.outputTokens,
+      ),
     };
   }
 

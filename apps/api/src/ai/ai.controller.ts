@@ -36,10 +36,10 @@ export class AiController {
   }
 
   @Get("provider")
-  provider(): { providerId: "synthetic"; externalTransferEnabled: false } {
+  provider(): { providerId: string; externalTransferEnabled: boolean } {
     return {
       providerId: this.gateway.providerId,
-      externalTransferEnabled: false,
+      externalTransferEnabled: this.gateway.externalTransferEnabled,
     };
   }
 
