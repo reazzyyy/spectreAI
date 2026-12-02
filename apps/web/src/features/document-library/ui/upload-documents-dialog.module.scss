@@ -1,0 +1,89 @@
+.dialog {
+  width: min(640px, calc(100vw - 48px));
+}
+
+.lead {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--color-muted);
+}
+
+.zone {
+  display: flex;
+  min-height: 148px;
+  padding: 24px 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-soft);
+  cursor: pointer;
+}
+
+.zone small {
+  font-size: var(--fs-sm);
+  color: var(--color-muted);
+}
+
+.zone:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.files {
+  display: flex;
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  align-items: center;
+  gap: 12px;
+}
+
+.fileMain {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fileMain strong {
+  font-size: var(--fs-base);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fileMain span,
+.file select {
+  font-size: var(--fs-sm);
+  color: var(--color-muted);
+}
+
+.issue {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--color-danger);
+}

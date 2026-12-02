@@ -4,13 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { conversationListQueryOptions } from "@/entities/conversation";
+import { workspaceDocumentsInfiniteOptions } from "@/entities/document";
 import { workspaceDetailQueryOptions } from "@/entities/workspace";
+import { ProjectDocumentLibrary } from "@/features/document-library";
 import { EditWorkspaceForm } from "@/features/edit-workspace";
-import { DocumentSearch } from "@/features/search-documents";
 import { WorkspaceMembersPanel } from "@/features/manage-workspace-members";
 import { WorkspaceMattersPanel } from "@/features/manage-workspace-matters";
 import { flattenListPages, isApiError, loadedCountLabel } from "@/shared/api";
-import { Button, PageHead, StateCard } from "@/shared/ui";
+import { Button, StateCard } from "@/shared/ui";
 import { ChatWorkspace } from "./chat-workspace";
 import {
   ProjectBar,
@@ -38,9 +39,16 @@ export function WorkspaceDetail({ workspaceId }: WorkspaceDetailProps) {
   const conversationsQuery = useInfiniteQuery(
     conversationListQueryOptions(workspaceId),
   );
+  const documentsQuery = useInfiniteQuery(
+    workspaceDocumentsInfiniteOptions(workspaceId),
+  );
   const chatCount = loadedCountLabel(
     flattenListPages(conversationsQuery.data).length,
     conversationsQuery.hasNextPage,
+  );
+  const documentCount = loadedCountLabel(
+    flattenListPages(documentsQuery.data).length,
+    documentsQuery.hasNextPage,
   );
 
   if (isPending) {
@@ -105,7 +113,7 @@ export function WorkspaceDetail({ workspaceId }: WorkspaceDetailProps) {
         onAction={(action) => {
           if (action === "rename") setPanel("settings");
         }}
-        tabCounts={{ chats: chatCount }}
+        tabCounts={{ chats: chatCount, docs: documentCount }}
       />
 
       <div className={bodyClass}>
@@ -117,15 +125,12 @@ export function WorkspaceDetail({ workspaceId }: WorkspaceDetailProps) {
         ) : null}
 
         {panel === "tab" && tab === "docs" ? (
-          <>
-            <PageHead
-              compact
-              eyebrow="Материалы проекта"
-              title="Документы"
-              description="Поиск по тексту обработанных документов этого проекта."
-            />
-            <DocumentSearch workspaceId={workspaceId} />
-          </>
+          <ProjectDocumentLibrary
+            key={workspaceId}
+            workspaceId={workspaceId}
+            workspaceName={data.name}
+            readOnly={data.status !== "ACTIVE"}
+          />
         ) : null}
 
         {panel === "access" ? (
