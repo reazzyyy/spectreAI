@@ -125,6 +125,7 @@ export class ChatJobProcessor {
       }
 
       let result: Awaited<ReturnType<AiGateway["generateText"]>>;
+      const modelStartedAt = Date.now();
       try {
         result = await this.gateway.generateText({
           operationId: generation.id,
@@ -138,6 +139,7 @@ export class ChatJobProcessor {
         await this.fail(migrator, jobId, generation.id, "GATEWAY_ERROR");
         return;
       }
+      const durationMs = Date.now() - modelStartedAt;
 
       if (this.beforeCommit) {
         await this.beforeCommit();
@@ -246,6 +248,12 @@ export class ChatJobProcessor {
               providerId: result.providerId,
               modelId: result.modelId,
               promptVersion: PROMPT_VERSION,
+              inputTokens: result.usage.inputTokens,
+              outputTokens: result.usage.outputTokens,
+              durationMs,
+              // Synthetic runs in-process and is free; external cost lands post-O-002.
+              cost: 0,
+              costCurrency: "RUB",
               completedAt: new Date(),
             },
           });

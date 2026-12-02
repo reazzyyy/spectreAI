@@ -230,6 +230,21 @@ describe("chat single outcome", () => {
     expect(job?.attemptCount).toBe(1);
   });
 
+  it("persists token counts, duration, and zero cost on success", async () => {
+    const conversationId = await createConversation();
+    const { jobId, generationId } = await createTurn({ conversationId, createdByUserId: ownerId });
+
+    await new ChatJobProcessor().process(jobId);
+
+    const generation = await prisma.aiGeneration.findUnique({ where: { id: generationId } });
+    expect(generation?.status).toBe("succeeded");
+    expect(generation?.inputTokens).toBeGreaterThan(0);
+    expect(generation?.outputTokens).toBeGreaterThan(0);
+    expect(generation?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(generation?.cost?.toString()).toBe("0");
+    expect(generation?.costCurrency).toBe("RUB");
+  });
+
   it("does not publish an assistant when cancel wins before commit", async () => {
     const conversationId = await createConversation();
     const { jobId, generationId } = await createTurn({ conversationId, createdByUserId: ownerId });

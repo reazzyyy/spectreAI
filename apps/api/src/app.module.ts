@@ -10,6 +10,7 @@ import {
 import { AiGateway } from "@spectre/ai-gateway";
 import type { Request } from "express";
 import { AiController } from "./ai/ai.controller.js";
+import { AiUsageService } from "./ai/ai-usage.service.js";
 import { AuthController } from "./auth/auth.controller.js";
 import { ACTOR_CONTEXT, type ActorContext } from "./auth/actor-context.js";
 import { ActorGuard } from "./auth/actor.guard.js";
@@ -138,6 +139,7 @@ import { WorkspacesService } from "./workspaces/workspaces.service.js";
     OutboxPublisherService,
     ChatJobProcessor,
     ChatService,
+    AiUsageService,
     AiJobsService,
     ClientsService,
     MattersService,

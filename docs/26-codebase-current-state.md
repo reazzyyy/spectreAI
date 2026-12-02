@@ -82,11 +82,11 @@ spectreAI/
 | Workspaces | `src/workspaces/*` | list/create PERSONAL\|TEAM/get/patch, members, matter links под `ActorGuard` + `WorkspaceAccess` |
 | Documents | `src/documents/*` | list/upload/get/download; two-phase upload; extract enqueue; workspace FTS search; `LocalObjectStorage`; disk multipart |
 | Worker | `src/worker/ai-jobs-worker.ts` | One BullMQ consumer for `document.extract`, `chat.generate`, and `document.search_publish`. Extract retries use BullMQ backoff; parser errors are not `timed_out`. A `running` extract older than the 120s lease is reclaimed or `timed_out`, so the document does not stay `processing`. Before the final write, chat and extract re-check that the actor still has an active organization membership; extract also re-checks the uploader's content-write role. A revoke ends the job as `failed` / `ACL_REVOKED` and does not publish the answer or the extraction. After a successful extract the worker enqueues `document.search_publish` for that version. The publish job sets `searchEligible` only when the version is still current, the text is non-empty, and the uploader may still write. A failed publish leaves the document `ready` and the flag false |
-| Chat | `src/chat/*` | Conversations/messages/generations HTTP; Outbox publisher claims one row; ChatJobProcessor claims one running attempt (30s lease). History is the last 50 unambiguous messages at or before `userMessageId`, then trimmed to an 8000-character input budget. One assistant message per generation |
+| Chat | `src/chat/*` | Conversations/messages/generations HTTP; Outbox publisher claims one row; ChatJobProcessor claims one running attempt (30s lease). History is the last 50 unambiguous messages at or before `userMessageId`, then trimmed to an 8000-character input budget. One assistant message per generation. Успешный прогон пишет `inputTokens`/`outputTokens`/`durationMs`/`cost`/`costCurrency` в `AiGeneration` |
 | Audit | `src/audit/*` | Thin `audit_events` append. Runtime: SELECT/INSERT своей org, без UPDATE/DELETE. `system_event` (нет org, в том числе logout без сессии) не виден ни одному тенанту. Logout с сессией пишет `organizationId`. |
 | Org members | `src/organizations/*` | `GET …/members` (SEC-01); `PATCH …/members/:userId` owner→admin\|member (SEC-03 thin); runtime RLS |
 | Invitations | `src/invitations/*` | Org Owner invite CRUD-lite + accept; migrator store; TTL config |
-| AI | `src/ai/*` | `GET /api/v1/ai/provider`, `POST /api/v1/ai/generate` |
+| AI | `src/ai/*` | `GET /api/v1/ai/provider`, `GET /api/v1/ai/usage` (тонкий отчёт стоимости/скорости по `AiGeneration`), `POST /api/v1/ai/generate` |
 | Ошибки | `src/http/api-exception.filter.ts` | Единый JSON `{ error: { code, message, requestId } }` |
 | Prisma | `src/db/prisma.service.ts` | `createPrismaClient` из `@spectre/db`; runtime role проверяется на старте; `$disconnect` на destroy |
 | Очередь | `src/queue/*`, `AppModule` | Имя `ai-jobs` и фабрика очереди. В `AppModule` зарегистрированы `OutboxPublisherService` и `ChatJobProcessor`, не только имя. HTTP-процесс публикует outbox; очередь потребляет отдельный `worker:ai` (`start-ai-jobs-worker`) |
@@ -157,9 +157,9 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 
 - Prisma 7, URL в `prisma.config.ts`, клиент генерируется в `src/generated`.
 - `createPrismaClient({ purpose: "migrator" | "runtime" })` + `withActorContext` (GUC в interactive tx).
-- Модели: … **Conversation**, **Message**, **AiGeneration**, **OutboxEvent**, **ContextSnapshot**, **ContextSnapshotItem**, **MessageSource**.
+- Модели: … **Conversation**, **Message**, **AiGeneration**, **OutboxEvent**, **ContextSnapshot**, **ContextSnapshotItem**, **MessageSource**. `AiGeneration` хранит usage-метрики успешного прогона (`inputTokens`/`outputTokens`/`durationMs`/`cost`/`costCurrency`; `cost=0` для synthetic до O-002).
 - `Matter.workspaceId` legacy nullable без FK; связи Matter↔Workspace — `WorkspaceMatter`.
-- Миграции: … **`20261112200000_phase5a2_outbox`**; **`20261112230000_phase5b_context_snapshots`**; **`20261119000000_chat_one_assistant_per_generation`** (partial unique, no row deletes); **`20261126230000_phase6a_fts_search_tsv`** (stored `search_tsv` + GIN, не поле Prisma, первые 200000 символов).
+- Миграции: … **`20261112200000_phase5a2_outbox`**; **`20261112230000_phase5b_context_snapshots`**; **`20261119000000_chat_one_assistant_per_generation`** (partial unique, no row deletes); **`20261126230000_phase6a_fts_search_tsv`** (stored `search_tsv` + GIN, не поле Prisma, первые 200000 символов); **`20261202120000_ai_generation_usage_metrics`** (5 nullable колонок usage на `ai_generations`, без изменения RLS).
 - RLS: org GUC; **documents** + **chat** workspace/PRIVATE ACL; snapshots/items/sources inherit conversation/message ACL; **outbox_events** org-scoped. **`20261120120000_auth_table_rls`** и **`20261120123000_auth_table_column_privileges`:** FORCE RLS на `users` / `sessions` / `organizations` для runtime (self или членство своей org; своя сессия в этой org; своя org). У `spectre_app` сняты INSERT/UPDATE/DELETE. SELECT на `users`/`sessions` — только явный список колонок, без `password_hash` и `token_hash` (колоночный REVOKE поверх табличного GRANT в PostgreSQL не сужает право). **`20261120220000_audit_events_append_only`:** у runtime нет UPDATE/DELETE на `audit_events`; политика не отдаёт `system_event` и чужую org. Default privileges больше не выдают UPDATE/DELETE на будущие таблицы. **`20261120230000_repair_document_version_backfill`:** повторный backfill version 1 / `current_version_id` с `SET LOCAL row_security = off` (идемпотентно, `search_eligible` остаётся false). Историческая Phase 6A миграция не переписывается.
 - Auth bootstrap, invites, audit и постановка job — migrator (локальный superuser обходит FORCE RLS). Login и разбор сессии — `DATABASE_URL_AUTH` / `spectre_auth` (**D-036**). Tenant API — runtime + GUC; workers extract/chat — migrator + ACL re-check (chat). Runtime URL больше не подменяется `DATABASE_URL`. Перевод воркеров и приглашений с migrator — отдельный срез.
 - Chat UI / DocumentVersion-in-context / grant — **нет**. JOB-012 / CTX-* journal rows remain OPEN.
@@ -177,6 +177,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 | GET | `/auth/me` | сессия | `{ user, organization }` | `401 UNAUTHENTICATED` |
 | GET | `/ai/provider` | нет | `{ providerId: "synthetic", externalTransferEnabled: false }` | — |
 | POST | `/ai/generate` | сессия + CSRF + rate limit | `{ providerId, modelId, synthetic, text }` (сервер ставит `D3`; клиентский `dataClass` не используется) | `401`; `422`; `403 AI_DATA_POLICY_BLOCKED` / `AI_TRANSFER_BLOCKED`; `429 RATE_LIMITED` |
+| GET | `/ai/usage` | сессия | `{ from, to, items[] }` — агрегат по `(providerId, modelId, costCurrency)`: `requests`, `inputTokens`, `outputTokens`, `durationMsAvg`, `cost` (строка). Окно `from`/`to` (ISO), default 30 дней, cap 92 дня | `401`; `422` |
 | GET | `/clients` | сессия | `{ items: Client[] }` | `401 UNAUTHENTICATED` |
 | POST | `/clients` | сессия + CSRF | Client (`201`) | `401`; `403 CSRF_REJECTED`; `422` |
 | GET | `/clients/:clientId` | сессия | Client | `401`; `404 NOT_FOUND` |
@@ -213,7 +214,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 | GET | `/conversations/:conversationId` | сессия + conversation ACL | Conversation | `401`; `404` |
 | GET | `/conversations/:conversationId/messages` | сессия + conversation ACL | `{ items, nextCursor }` | `401`; `404` |
 | POST | `/conversations/:conversationId/messages` | сессия + CSRF + mutate; `Idempotency-Key` and/or `clientMessageId` | `{ message, generationId, jobId, reused, synthetic }` (`201`) | `401`; `404`; `409 CONFLICT`; `422` |
-| GET | `/ai-generations/:generationId` | сессия + conversation ACL | generation + `synthetic` + `contextSnapshotId`/`contextMode`/`sources[]` | `401`; `404` |
+| GET | `/ai-generations/:generationId` | сессия + conversation ACL | generation + `synthetic` + `contextSnapshotId`/`contextMode`/`sources[]` + usage (`inputTokens`/`outputTokens`/`durationMs`/`cost`/`costCurrency`) | `401`; `404` |
 | POST | `/ai-generations/:generationId/cancel` | сессия + CSRF + mutate | `{ id, status, completedAt }` | `401`; `404` |
 
 Тело Client: `{ id, organizationId, name, status }` (`status`: `active` \| `archived`).  
