@@ -357,6 +357,11 @@ export class ChatService {
       assistantMessageId: string | null;
       contextSnapshotId: string | null;
       promptVersion: string | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      durationMs: number | null;
+      cost: Prisma.Decimal | null;
+      costCurrency: string | null;
       createdAt: Date;
       completedAt: Date | null;
     };

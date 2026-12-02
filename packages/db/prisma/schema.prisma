@@ -605,6 +605,13 @@ model AiGeneration {
   contextSnapshot        ContextSnapshot?   @relation("GenerationContextSnapshot", fields: [contextSnapshotId], references: [id], onDelete: SetNull)
   startedAt              DateTime?          @map("started_at")
   completedAt            DateTime?          @map("completed_at")
+  /// Usage metrics persisted on success for thin cost/speed reporting (docs/25 §10).
+  /// Cost is the provider-native amount; costCurrency disambiguates (docs/14 §9.1).
+  inputTokens            Int?               @map("input_tokens")
+  outputTokens           Int?               @map("output_tokens")
+  durationMs             Int?               @map("duration_ms")
+  cost                   Decimal?           @db.Decimal(18, 8)
+  costCurrency           String?            @map("cost_currency")
   createdAt              DateTime           @default(now()) @map("created_at")
   resultMessages         Message[]          @relation("MessageFromGeneration")
   ownedContextSnapshot   ContextSnapshot?   @relation("SnapshotForGeneration")

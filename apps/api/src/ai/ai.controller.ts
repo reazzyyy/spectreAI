@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Inject,
   Post,
+  Query,
   UnauthorizedException,
   UnprocessableEntityException,
   UseGuards,
@@ -15,14 +16,24 @@ import { AiGateway, AiGatewayError, classifyUntrustedText } from "@spectre/ai-ga
 import { ACTOR_CONTEXT, type ActorContext } from "../auth/actor-context.js";
 import { ActorGuard } from "../auth/actor.guard.js";
 import { assertRateLimit } from "../http/rate-limit.js";
+import { AiUsageService } from "./ai-usage.service.js";
 import { parseSyntheticGenerate } from "./parse-synthetic-generate.js";
+import { parseUsageWindow } from "./parse-usage-window.js";
 
 @Controller("ai")
 export class AiController {
   constructor(
     @Inject(AiGateway) private readonly gateway: AiGateway,
+    @Inject(AiUsageService) private readonly usageService: AiUsageService,
     @Inject(ACTOR_CONTEXT) private readonly actor: ActorContext | null,
   ) {}
+
+  private requireActor(): ActorContext {
+    if (!this.actor) {
+      throw new UnauthorizedException();
+    }
+    return this.actor;
+  }
 
   @Get("provider")
   provider(): { providerId: "synthetic"; externalTransferEnabled: false } {
@@ -30,6 +41,21 @@ export class AiController {
       providerId: this.gateway.providerId,
       externalTransferEnabled: false,
     };
+  }
+
+  @Get("usage")
+  @UseGuards(ActorGuard)
+  async usage(
+    @Query("from") fromRaw?: string,
+    @Query("to") toRaw?: string,
+  ) {
+    const actor = this.requireActor();
+    const window = parseUsageWindow(fromRaw, toRaw);
+    if (!window) {
+      throw new UnprocessableEntityException();
+    }
+    const items = await this.usageService.usageByModel(actor, window);
+    return { from: window.from, to: window.to, items };
   }
 
   @Post("generate")
