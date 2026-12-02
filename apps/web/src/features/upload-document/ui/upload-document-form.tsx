@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import {
   uploadWorkspaceDocuments,
-  workspaceDocumentsQueryOptions,
+  workspaceDocumentsQueryKey,
   type Document,
 } from "@/entities/document";
 import type { Workspace } from "@/entities/workspace";
@@ -55,7 +55,7 @@ export function UploadDocumentForm({
     }) => uploadWorkspaceDocuments(wsId, files),
     onSuccess: async (response, variables) => {
       await queryClient.invalidateQueries({
-        queryKey: workspaceDocumentsQueryOptions(variables.workspaceId).queryKey,
+        queryKey: workspaceDocumentsQueryKey(variables.workspaceId),
       });
       reset({ workspaceId: variables.workspaceId });
       setFormError(null);

@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api";
+import { apiRequest, parseApiError, withListPage } from "@/shared/api";
 import type {
   Document,
   DocumentListResponse,
@@ -8,11 +8,30 @@ import type {
 /** GET /workspaces/:id/documents — content-visible workspace only. */
 export function listWorkspaceDocuments(
   workspaceId: string,
+  input?: { cursor?: string | null; limit?: number },
 ): Promise<DocumentListResponse> {
   return apiRequest<DocumentListResponse>(
-    `/workspaces/${encodeURIComponent(workspaceId)}/documents`,
+    withListPage(
+      `/workspaces/${encodeURIComponent(workspaceId)}/documents`,
+      input,
+    ),
     { method: "GET" },
   );
+}
+
+/**
+ * GET /documents/:id/download as a Blob.
+ * The caller decides whether to save or preview it. Bytes are not logged.
+ */
+export async function fetchDocumentBlob(documentId: string): Promise<Blob> {
+  const response = await fetch(
+    `/api/v1/documents/${encodeURIComponent(documentId)}/download`,
+    { credentials: "same-origin", method: "GET" },
+  );
+  if (!response.ok) {
+    throw await parseApiError(response);
+  }
+  return response.blob();
 }
 
 /** GET /documents/:id */

@@ -62,7 +62,12 @@ export function LoginForm() {
   return (
     <form
       className={styles.form}
-      onSubmit={handleSubmit(onSubmit)}
+      method="post"
+      action="#"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit(onSubmit)(event);
+      }}
       noValidate
       aria-busy={isSubmitting}
     >
