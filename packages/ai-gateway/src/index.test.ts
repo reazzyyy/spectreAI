@@ -4,6 +4,7 @@ import {
   AI_JOB_STATUSES,
   AiGateway,
   AiGatewayError,
+  RegCloudProvider,
   type GenerateTextRequest,
 } from "./index.js";
 
@@ -143,6 +144,23 @@ describe("SyntheticAIProvider", () => {
     await expect(
       gateway.generateText({ ...syntheticRequest, operationId: "  ", messages: [] }),
     ).rejects.toBeInstanceOf(AiGatewayError);
+  });
+
+  it("blocks before fetch when the adapter is RegCloudProvider", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const gateway = new AiGateway(
+      new RegCloudProvider({
+        baseUrl: "https://ai.reg.cloud/v1",
+        apiKey: "sk-regcloud-test-key",
+        modelId: "deepseek-v4.1-flash",
+      }),
+    );
+
+    await expect(gateway.generateText(syntheticRequest)).rejects.toMatchObject({
+      code: "AI_TRANSFER_BLOCKED",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });
 

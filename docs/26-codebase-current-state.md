@@ -17,7 +17,7 @@
 | Утверждение | Статус в коде |
 |---|---|
 | Стек D-008 (Next.js, NestJS, PostgreSQL, Prisma, Redis/BullMQ) | Каркас есть; API и web поднимаются локально |
-| SyntheticAIProvider (D-012) | Реализован; внешнего OpenAI SDK нет |
+| SyntheticAIProvider (D-012) | Реализован; внешнего OpenAI SDK нет. Production `AiGateway` synthetic-only. `RegCloudProvider` — отдельный HTTP-клиент Рег.облака, в gateway не подключён (O-002 открыт) |
 | Client / Matter (D-009) | Prisma-модели есть; HTTP CRU+list для Client/Matter через `@spectre/access` + Prisma (hard delete нет) |
 | Сессии / User / Membership | Scaffold: email+password login, HttpOnly cookie, `ACTOR_CONTEXT` из Session |
 | CSRF (W-014 / W-014a) | Origin allowlist (`WEB_ORIGIN`) + double-submit (`spectre_csrf` + `X-CSRF-Token`); login выдаёт CSRF cookie |
@@ -43,7 +43,7 @@ spectreAI/
 │   └── web/          @spectre/web    Next.js 16.4.6 shell, порт 3001
 ├── packages/
 │   ├── access/       @spectre/access Client/Matter/Workspace/Document/Conversation ACL
-│   ├── ai-gateway/   @spectre/ai-gateway SyntheticAIProvider + AiGateway
+│   ├── ai-gateway/   @spectre/ai-gateway SyntheticAIProvider + AiGateway; RegCloudProvider вне production-пути
 │   └── db/           @spectre/db     Prisma 7 schema + migrations
 ├── docs/             Канонические спецификации и этот AS-IS снимок
 ├── tasks/            План и чеклист текущей итерации
@@ -148,8 +148,9 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - `SyntheticAIProvider.generateText` — in-process echo. It does not classify data and does not call the network.
 - `classifyUntrustedText()` — chat and posted text are `D3`. A client `dataClass` is not used.
 - `assertTransferAllowed` — external mode (`AI_PROVIDER` / `AI_EXECUTION_MODE` other than `synthetic`) throws `AI_TRANSFER_BLOCKED` before any network call. D3 and D4 stay blocked. `O-002` is open.
-- Сети нет: результат вида `synthetic:{operationId}:{inputTokens}`; `providerId: "synthetic"`, `modelId: "synthetic-echo"`.
-- `AiGateway` — тонкая обёртка над единственным Synthetic-провайдером.
+- Production-путь без сети: результат вида `synthetic:{operationId}:{inputTokens}`; `providerId: "synthetic"`, `modelId: "synthetic-echo"`.
+- `AiGateway` — тонкая обёртка над Synthetic-провайдером. Подстановка другого адаптера всё равно уходит в `external` и блокируется до `fetch`.
+- `RegCloudProvider` — прямой HTTP-клиент OpenAI-совместимого API Рег.облака (`POST /chat/completions`, `GET /models`). Ключ только в конструкторе. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. В chat/generate не подключён. Embedding/rerank нет.
 
 ### 4.3 `@spectre/db`
 
@@ -290,7 +291,7 @@ Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. 
 | Место | Что проверяет |
 |---|---|
 | `packages/access` | Client/Matter/Workspace/Document + ConversationAccess PRIVATE/WORKSPACE unit tests |
-| `packages/ai-gateway` | Synthetic in-process; D3 не уходит наружу; неизвестный класс блокируется; статусы AIJob; нет `fetch` |
+| `packages/ai-gateway` | Synthetic in-process; D3 не уходит наружу; `RegCloudProvider` не обходит `AI_TRANSFER_BLOCKED`; ошибка провайдера без тела ответа и без ключа; неизвестный класс блокируется; статусы AIJob; нет OpenAI SDK |
 | `apps/api` e2e | health, provider; 401 без cookie; CSRF Origin/header reject; Client/Matter/Workspace CRU+list; TEAM create; members + matter links; Document upload/list/download; чужой workspace/document → 404; bad type → 422; чужой clientId/matterId → 422; generate/block/validation |
 | `apps/api` unit | file magic/limits (PDF/DOCX/TXT); bootstrap; queue name |
 | `apps/api` bootstrap unit | guards + idempotent Org/Owner create; refuse foreign owner on same org |
