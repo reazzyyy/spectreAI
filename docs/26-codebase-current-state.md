@@ -17,7 +17,7 @@
 | Утверждение | Статус в коде |
 |---|---|
 | Стек D-008 (Next.js, NestJS, PostgreSQL, Prisma, Redis/BullMQ) | Каркас есть; API и web поднимаются локально |
-| SyntheticAIProvider (D-012) | Реализован; внешнего OpenAI SDK нет. Production `AiGateway` synthetic-only. `RegCloudProvider` — отдельный HTTP-клиент Рег.облака, в gateway не подключён (O-002 открыт) |
+| SyntheticAIProvider (D-012) | Реализован; внешнего OpenAI SDK нет. `AiGateway` по умолчанию synthetic; при настроенном ключе Рег.облака + external-режиме маршрутизирует в `RegCloudProvider` (opt-in, D-046) |
 | Client / Matter (D-009) | Prisma-модели есть; HTTP CRU+list для Client/Matter через `@spectre/access` + Prisma (hard delete нет) |
 | Сессии / User / Membership | Scaffold: email+password login, HttpOnly cookie, `ACTOR_CONTEXT` из Session |
 | CSRF (W-014 / W-014a) | Origin allowlist (`WEB_ORIGIN`) + double-submit (`spectre_csrf` + `X-CSRF-Token`); login выдаёт CSRF cookie |
@@ -110,13 +110,13 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - `/` — `widgets/app-shell` + `widgets/home-overview`: product chrome; `GET /auth/me` (+ `organization.name`) + краткий список Workspace; 401 → `/login`; Make profile menu (имя из email до User.name, org name, logout).
 - `/projects` — `widgets/workspace-list` + `features/create-workspace`: `GET/POST /workspaces` (PERSONAL|TEAM); страница передаёт `limit` и `cursor`, «Показать ещё» догружает следующую страницу. UI-фильтры `?visibility=` / `?q=` и клиентский поиск идут по загруженным страницам; пока `nextCursor` есть, счётчик говорит «есть ещё», а не что это полный набор. Create modal с опциональными Client/Matter.
 - Command palette — `features/search-workspaces` в `widgets/app-shell`: попап поиска проектов (Ctrl/Cmd+K), клиентский матч по name/client/matter из загруженных страниц (не server search API). «Все результаты (N)» только когда страниц больше нет; иначе «Показать ещё» и «найдено в загруженных».
-- `/projects/[workspaceId]` — full-bleed sticky Make `ProjectBar` (на всю ширину main); тело страницы centered `max-width: 1040`; switcher→palette, Доступ/Участники, ⋮, tabs; Чаты → Make-aligned `ChatWorkspace` (ask bar + rows → ChatScreen thread/composer; PRIVATE|WORKSPACE; Synthetic poll; без materials picker); Access → Make Members page (1240, back «К проекту», table + sticky role guide; TEAM upsert/revoke); Переименовать → edit + matters; docs/research/drafts disabled.
+- `/projects/[workspaceId]` — full-bleed sticky Make `ProjectBar` (на всю ширину main); тело страницы centered `max-width: 1040`; switcher→palette, Доступ/Участники, ⋮, tabs; Чаты → Make-aligned `ChatWorkspace` (ask bar + rows → ChatScreen thread/composer; PRIVATE|WORKSPACE; Synthetic poll; без materials picker); Документы → Make library (сводка, фильтры, таблица, диалог загрузки, карточка файла со скачиванием и просмотром PDF/TXT); Access → Make Members page (1240, back «К проекту», table + sticky role guide; TEAM upsert/revoke); Переименовать → edit + matters; research/drafts disabled. Анализ рисков, переименование, удаление и «обсудить документ в чате» на карточке выключены.
 - AppShell `.content` — full main column (без max-width); ограничение 1040 на widget `.page` / project `.body` (как Make); sidebar: collapse без overflow текста, footer avatar+имя+org, fixed profile popup. На ширине ≤1279px сайдбар сворачивается, основная колонка остаётся на экране (не скрывается).
 - `shared/ui` kit (D-024): Button, Input, Select (forwardRef + RHF), Icon, IconButton, Badge, Dialog, StateCard, Avatar, TextAction, SearchField, Eyebrow, PageHead, Page — adopted across shell / home / lists / org / members / forms / details / auth; helpers `displayNameFromEmail` / `orgRoleLabel` / `statusLabel` in `shared/lib`. Статусы списков (проект, клиент, дело, документ) показываются по-русски. Org invite UI lives in `widgets/organization-invites` (not unused `CreateInvitationForm` / `InvitationActions`). Срок приглашения берётся из `expiresAt`; в тексте до создания указан серверный default 72 часа, не 7 дней.
 - **UI-референс:** каталог `designSpectreAI/` (Figma Make) — только визуальный/IA ориентир. В runtime `@spectre/web` **не** импортируется. UI «Проект» = API/сущность **Workspace**. Перенос — переписывание под FSD + SCSS Modules (D-023/D-024), не копипаст прототипа (Tailwind, hash-routing, demo-context, `sim`).
 - `/matters`, `/matters/[id]` — list/create/edit Matter (`GET/POST/PATCH`).
 - `/clients`, `/clients/[id]` — list/create/edit Client (`GET/POST/PATCH`).
-- `/documents` — library + multipart upload в выбранный Workspace и поиск по обработанному тексту; без preview/OCR.
+- `/documents` — тот же каркас библиотеки проекта: выбор Workspace, таблица, загрузка PDF/DOCX/TXT, поиск по имени и опубликованному тексту, скачивание и просмотр PDF/TXT. OCR, анализ рисков и чат с файлом не подключены.
 - `/organization` — Make Organization page (1240): boundary banner, staff search/list with avatars, Owner invite dialog + invite table (resend/revoke); role patch admin|member (SEC-01/SEC-03). Admin grant / offboard / TEAM admin list — не в этом срезе.
 - `/invite/accept` — принять приглашение (токен + пароль для нового пользователя; существующий — с сессией, без пароля); без product shell.
 - Matter/Workspace edit forms: optional `clientId` link/unlink (CRM + WS-07).
@@ -147,17 +147,17 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - Константа статусов AIJob (D-011): `queued|running|succeeded|failed|cancelled|timed_out`.
 - `SyntheticAIProvider.generateText` — in-process echo. It does not classify data and does not call the network.
 - `classifyUntrustedText()` — chat and posted text are `D3`. A client `dataClass` is not used.
-- `assertTransferAllowed` — external mode (`AI_PROVIDER` / `AI_EXECUTION_MODE` other than `synthetic`) throws `AI_TRANSFER_BLOCKED` before any network call. D3 and D4 stay blocked. `O-002` is open.
-- Production-путь без сети: результат вида `synthetic:{operationId}:{inputTokens}`; `providerId: "synthetic"`, `modelId: "synthetic-echo"`.
-- `AiGateway` — тонкая обёртка над Synthetic-провайдером. Подстановка другого адаптера всё равно уходит в `external` и блокируется до `fetch`.
-- `RegCloudProvider` — прямой HTTP-клиент OpenAI-совместимого API Рег.облака (`POST /chat/completions`, `GET /models`). Ключ только в конструкторе. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. В chat/generate не подключён. Embedding/rerank нет.
-- `pnpm --filter @spectre/ai-gateway benchmark` — ручной скрипт (`scripts/benchmark.ts`) на hardcoded `synthetic_fixture`. Ключ из `REGCLOUD_API_KEY` / `.env`; без ключа код 2. В production `AiGateway` не входит. Живой прогон не в CI. O-002 не закрыт.
+- `assertTransferAllowed` — внешний режим больше не блокируется (O-002 закрыт, D-046). Внешний путь opt-in и достижим только когда gateway собран с настроенным внешним провайдером.
+- `createGatewayFromEnv` — единственная точка opt-in: возвращает `RegCloudProvider` только при `REGCLOUD_API_KEY` + external-режиме (`AI_EXECUTION_MODE=external` / `AI_PROVIDER=regcloud`); иначе synthetic.
+- Production-путь: по умолчанию `SyntheticAIProvider` in-process (`providerId: "synthetic"`, `modelId: "synthetic-echo"`, `cost=0`); при настроенном ключе — `RegCloudProvider` (OpenAI-совместимый `POST /chat/completions`).
+- `RegCloudProvider` — прямой HTTP-клиент API Рег.облака. Ключ только в конструкторе. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. `cost` считается по таблице цен (`pricing.ts`, ₽/1M токенов, «verify»). Embedding/rerank нет.
+- `pnpm --filter @spectre/ai-gateway benchmark` — ручной скрипт (`scripts/benchmark.ts`) на hardcoded `synthetic_fixture`. Ключ из `REGCLOUD_API_KEY` / `.env`; без ключа код 2. В production `AiGateway` не входит. Живой прогон не в CI.
 
 ### 4.3 `@spectre/db`
 
 - Prisma 7, URL в `prisma.config.ts`, клиент генерируется в `src/generated`.
 - `createPrismaClient({ purpose: "migrator" | "runtime" })` + `withActorContext` (GUC в interactive tx).
-- Модели: … **Conversation**, **Message**, **AiGeneration**, **OutboxEvent**, **ContextSnapshot**, **ContextSnapshotItem**, **MessageSource**. `AiGeneration` хранит usage-метрики успешного прогона (`inputTokens`/`outputTokens`/`durationMs`/`cost`/`costCurrency`; `cost=0` для synthetic до O-002).
+- Модели: … **Conversation**, **Message**, **AiGeneration**, **OutboxEvent**, **ContextSnapshot**, **ContextSnapshotItem**, **MessageSource**. `AiGeneration` хранит usage-метрики успешного прогона (`inputTokens`/`outputTokens`/`durationMs`/`cost`/`costCurrency`; `cost=0` для synthetic, для Рег.облака — по таблице цен).
 - `Matter.workspaceId` legacy nullable без FK; связи Matter↔Workspace — `WorkspaceMatter`.
 - Миграции: … **`20261112200000_phase5a2_outbox`**; **`20261112230000_phase5b_context_snapshots`**; **`20261119000000_chat_one_assistant_per_generation`** (partial unique, no row deletes); **`20261126230000_phase6a_fts_search_tsv`** (stored `search_tsv` + GIN, не поле Prisma, первые 200000 символов); **`20261202120000_ai_generation_usage_metrics`** (5 nullable колонок usage на `ai_generations`, без изменения RLS).
 - RLS: org GUC; **documents** + **chat** workspace/PRIVATE ACL; snapshots/items/sources inherit conversation/message ACL; **outbox_events** org-scoped. **`20261120120000_auth_table_rls`** и **`20261120123000_auth_table_column_privileges`:** FORCE RLS на `users` / `sessions` / `organizations` для runtime (self или членство своей org; своя сессия в этой org; своя org). У `spectre_app` сняты INSERT/UPDATE/DELETE. SELECT на `users`/`sessions` — только явный список колонок, без `password_hash` и `token_hash` (колоночный REVOKE поверх табличного GRANT в PostgreSQL не сужает право). **`20261120220000_audit_events_append_only`:** у runtime нет UPDATE/DELETE на `audit_events`; политика не отдаёт `system_event` и чужую org. Default privileges больше не выдают UPDATE/DELETE на будущие таблицы. **`20261120230000_repair_document_version_backfill`:** повторный backfill version 1 / `current_version_id` с `SET LOCAL row_security = off` (идемпотентно, `search_eligible` остаётся false). Историческая Phase 6A миграция не переписывается.
@@ -175,8 +175,8 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 | POST | `/auth/login` | нет (CSRF token не требуется) | `{ user, organization }` + `spectre_sid` + `spectre_csrf` | `401`; `422`; `403 CSRF_REJECTED` (чужой Origin); `429 RATE_LIMITED` |
 | POST | `/auth/logout` | cookie + CSRF | `{ ok: true }` + clear session/CSRF cookies | `403 CSRF_REJECTED` |
 | GET | `/auth/me` | сессия | `{ user, organization }` | `401 UNAUTHENTICATED` |
-| GET | `/ai/provider` | нет | `{ providerId: "synthetic", externalTransferEnabled: false }` | — |
-| POST | `/ai/generate` | сессия + CSRF + rate limit | `{ providerId, modelId, synthetic, text }` (сервер ставит `D3`; клиентский `dataClass` не используется) | `401`; `422`; `403 AI_DATA_POLICY_BLOCKED` / `AI_TRANSFER_BLOCKED`; `429 RATE_LIMITED` |
+| GET | `/ai/provider` | нет | `{ providerId, externalTransferEnabled }` — `synthetic`/`false` по умолчанию; `regcloud`/`true` при настроенном внешнем провайдере | — |
+| POST | `/ai/generate` | сессия + CSRF + rate limit | `{ providerId, modelId, synthetic, text }` (сервер ставит `D3`; клиентский `dataClass` не используется) | `401`; `422`; `403 AI_DATA_POLICY_BLOCKED`; `429 RATE_LIMITED` |
 | GET | `/ai/usage` | сессия | `{ from, to, items[] }` — агрегат по `(providerId, modelId, costCurrency)`: `requests`, `inputTokens`, `outputTokens`, `durationMsAvg`, `cost` (строка). Окно `from`/`to` (ISO), default 30 дней, cap 92 дня | `401`; `422` |
 | GET | `/clients` | сессия | `{ items: Client[] }` | `401 UNAUTHENTICATED` |
 | POST | `/clients` | сессия + CSRF | Client (`201`) | `401`; `403 CSRF_REJECTED`; `422` |
@@ -240,7 +240,7 @@ Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. 
 
 - Обязательные строки: `operationId`, `dataClass`, `content`. Значение `dataClass` клиента игнорируется; сервер классифицирует текст как `D3` и исполняет его только in-process.
 - Лимиты парсера: `operationId` ≤ 128, `content` 1…2000 символов.
-- Неизвестный класс блокируется (`AI_DATA_POLICY_BLOCKED`). Запрос внешнего провайдера через env блокируется (`AI_TRANSFER_BLOCKED`) до сети и без текста в ошибке.
+- Неизвестный класс блокируется (`AI_DATA_POLICY_BLOCKED`). Внешняя передача — opt-in через конфигурацию провайдера (D-046), без текста в ошибке.
 
 Формат ошибки:
 
@@ -293,7 +293,7 @@ Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. 
 | Место | Что проверяет |
 |---|---|
 | `packages/access` | Client/Matter/Workspace/Document + ConversationAccess PRIVATE/WORKSPACE unit tests |
-| `packages/ai-gateway` | Synthetic in-process; D3 не уходит наружу; `RegCloudProvider` не обходит `AI_TRANSFER_BLOCKED`; ошибка провайдера без тела ответа и без ключа; benchmark fixtures только `synthetic_fixture`; неизвестный класс блокируется; статусы AIJob; нет OpenAI SDK |
+| `packages/ai-gateway` | Synthetic in-process по умолчанию; внешняя передача opt-in (`createGatewayFromEnv`: ключ + external-режим); ошибка провайдера без тела ответа и без ключа; benchmark fixtures только `synthetic_fixture`; неизвестный класс блокируется; статусы AIJob; нет OpenAI SDK |
 | `apps/api` e2e | health, provider; 401 без cookie; CSRF Origin/header reject; Client/Matter/Workspace CRU+list; TEAM create; members + matter links; Document upload/list/download; чужой workspace/document → 404; bad type → 422; чужой clientId/matterId → 422; generate/block/validation |
 | `apps/api` unit | file magic/limits (PDF/DOCX/TXT); bootstrap; queue name |
 | `apps/api` bootstrap unit | guards + idempotent Org/Owner create; refuse foreign owner on same org |
@@ -320,7 +320,7 @@ Workflow: `.github/workflows/ci.yml`.
 - MFA/SSO (**O-008** / **W-013** — не в MVP), self-registration (**W-012** запрещает public self-reg), email verify, recovery, logout-all, session list.
 - Email delivery provider для invitations; полный `docs/12` (password policy product confirmation, idle timeout, logout-all, session list).
 - Hard delete Client/Matter/Workspace; полный W-020 (сверх текущих tenant/document policies); ACL матрица `docs/07` в коде; admin grant; ownership transfer.
-- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиск workspace есть на `/documents` и на вкладке «Документы» проекта.
+- Chat UI polish / streaming / citations UX; document-backed chat context (snapshot tables 5B остаются conversation_only). Библиотека проекта показывает список, загрузку, скачивание и просмотр PDF/TXT; анализ рисков, переименование и удаление документа в UI не подключены. `DocumentVersion` v1 есть. Колонка `search_tsv` есть. `document.search_publish` ставит `searchEligible` после extract. Поиск workspace есть на `/documents` и на вкладке «Документы» проекта.
 - Chunks; embeddings; pgvector/HNSW; hybrid retrieval/RRF (**Phase 6**; спека `docs/33` и срез `docs/35`; Gate B / FILE-009 OPEN). GIN по `document_extractions.search_tsv` уже есть. Workspace FTS отвечает `GET /workspaces/:workspaceId/search` и показан полем поиска в документах и в проекте. `ready` после extract не означает поиск, пока `document.search_publish` не поставил `searchEligible` (**D-033** / **D-034**). Словарь синонимов и точный поиск реквизитов не входят в 6A: см. ограничение русского `snowball` выше.
 - LegalAct* / normative ingestion / temporal legal retrieval (**PROPOSED** пакет `docs/ai/retrieval/`; **O-006** OPEN) — в коде нет.
 - OCR success path (**O-004**); production object storage (**O-003**).

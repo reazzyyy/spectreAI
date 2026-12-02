@@ -42,15 +42,11 @@ export function isDataClass(value: string): value is DataClass {
 }
 
 /**
- * Blocks a network transfer. D3 and D4 are refused even if a later change
- * allows some other class to leave the process. The error text is a code.
+ * External transfer is now allowed (owner decision: O-002 closed; RegCloud wired
+ * as an opt-in provider). The external path is reachable only when the gateway is
+ * constructed with a configured external provider (see `createGatewayFromEnv`) and
+ * the environment requests external mode. Synthetic remains the default otherwise.
  */
-export function assertTransferAllowed(dataClass: DataClass, mode: ExecutionMode): void {
-  if (mode === "synthetic") {
-    return;
-  }
-  if (dataClass === "D3" || dataClass === "D4") {
-    throw new AiGatewayError("AI_TRANSFER_BLOCKED", "AI_TRANSFER_BLOCKED");
-  }
-  throw new AiGatewayError("AI_TRANSFER_BLOCKED", "AI_TRANSFER_BLOCKED");
+export function assertTransferAllowed(_dataClass: DataClass, _mode: ExecutionMode): void {
+  // No data class is blocked from leaving to a configured external provider.
 }
