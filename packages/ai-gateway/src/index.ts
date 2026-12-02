@@ -40,11 +40,12 @@ export interface GenerateTextRequest {
   messages: readonly GenerateTextMessage[];
 }
 
+/** Provider-specific text result. Production `AiGateway` still returns the synthetic provider and model. */
 export interface GenerateTextResult {
   text: string;
-  providerId: "synthetic";
-  modelId: "synthetic-echo";
-  synthetic: true;
+  providerId: string;
+  modelId: string;
+  synthetic: boolean;
   usage: {
     inputTokens: number;
     outputTokens: number;
@@ -113,3 +114,5 @@ interface TextGenerator {
   readonly providerId: string;
   generateText(request: GenerateTextRequest): Promise<GenerateTextResult>;
 }
+
+export { RegCloudProvider, type RegCloudProviderConfig } from "./regcloud-provider.js";

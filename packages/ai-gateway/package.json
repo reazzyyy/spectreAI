@@ -7,9 +7,11 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "benchmark": "tsx scripts/benchmark.ts"
   },
   "devDependencies": {
+    "tsx": "4.20.6",
     "typescript": "^5.9.3",
     "vitest": "^4.0.0"
   }
