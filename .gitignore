@@ -14,3 +14,4 @@ blob-report/
 *.log
 .data/
 packages/db/src/generated/
+.pnpm-store/
