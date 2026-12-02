@@ -151,6 +151,7 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - Production-путь без сети: результат вида `synthetic:{operationId}:{inputTokens}`; `providerId: "synthetic"`, `modelId: "synthetic-echo"`.
 - `AiGateway` — тонкая обёртка над Synthetic-провайдером. Подстановка другого адаптера всё равно уходит в `external` и блокируется до `fetch`.
 - `RegCloudProvider` — прямой HTTP-клиент OpenAI-совместимого API Рег.облака (`POST /chat/completions`, `GET /models`). Ключ только в конструкторе. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. В chat/generate не подключён. Embedding/rerank нет.
+- `pnpm --filter @spectre/ai-gateway benchmark` — ручной скрипт (`scripts/benchmark.ts`) на hardcoded `synthetic_fixture`. Ключ из `REGCLOUD_API_KEY` / `.env`; без ключа код 2. В production `AiGateway` не входит. Живой прогон не в CI. O-002 не закрыт.
 
 ### 4.3 `@spectre/db`
 
@@ -284,14 +285,14 @@ Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. 
 - Postgres: образ `pgvector/pgvector:pg16`, user/password/db `spectre`, порт `5432`.
 - Redis: `redis:7-alpine`, порт `6379`.
 
-`.env.example`: `APP_ENV` (**D-042**; пусто = development), `DATABASE_URL` (migrator), `DATABASE_URL_RUNTIME` (`spectre_app`), `DATABASE_URL_AUTH` (`spectre_auth`, **D-036**), `REDIS_URL`, `PORT`, `API_ORIGIN`, `WEB_ORIGIN` (CSRF), optional `INVITE_DEV_TOKEN_ENABLED`, optional `BOOTSTRAP_*` (dev-only W-012), optional `DOCUMENT_STORAGE_ROOT`. Файл `.env` не коммитится. Каталог `.data/` в `.gitignore`. Пароли compose/runtime/bootstrap — не для shared/production. Opaque DB sessions (без отдельного signing secret).
+`.env.example`: `APP_ENV` (**D-042**; пусто = development), `DATABASE_URL` (migrator), `DATABASE_URL_RUNTIME` (`spectre_app`), `DATABASE_URL_AUTH` (`spectre_auth`, **D-036**), `REDIS_URL`, `PORT`, `API_ORIGIN`, `WEB_ORIGIN` (CSRF), optional `INVITE_DEV_TOKEN_ENABLED`, optional `BOOTSTRAP_*` (dev-only W-012), optional `DOCUMENT_STORAGE_ROOT`, commented `REGCLOUD_API_KEY` / `REGCLOUD_BASE_URL` (benchmark only, no real key). Файл `.env` не коммитится. Каталог `.data/` в `.gitignore`. Пароли compose/runtime/bootstrap — не для shared/production. Opaque DB sessions (без отдельного signing secret).
 
 ## 7. Тесты (что покрыто)
 
 | Место | Что проверяет |
 |---|---|
 | `packages/access` | Client/Matter/Workspace/Document + ConversationAccess PRIVATE/WORKSPACE unit tests |
-| `packages/ai-gateway` | Synthetic in-process; D3 не уходит наружу; `RegCloudProvider` не обходит `AI_TRANSFER_BLOCKED`; ошибка провайдера без тела ответа и без ключа; неизвестный класс блокируется; статусы AIJob; нет OpenAI SDK |
+| `packages/ai-gateway` | Synthetic in-process; D3 не уходит наружу; `RegCloudProvider` не обходит `AI_TRANSFER_BLOCKED`; ошибка провайдера без тела ответа и без ключа; benchmark fixtures только `synthetic_fixture`; неизвестный класс блокируется; статусы AIJob; нет OpenAI SDK |
 | `apps/api` e2e | health, provider; 401 без cookie; CSRF Origin/header reject; Client/Matter/Workspace CRU+list; TEAM create; members + matter links; Document upload/list/download; чужой workspace/document → 404; bad type → 422; чужой clientId/matterId → 422; generate/block/validation |
 | `apps/api` unit | file magic/limits (PDF/DOCX/TXT); bootstrap; queue name |
 | `apps/api` bootstrap unit | guards + idempotent Org/Owner create; refuse foreign owner on same org |
