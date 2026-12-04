@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  deletionDeadline,
+  deletionPurgeAfter,
   DocumentAccess,
   type DocumentListPage,
   type DocumentRecord,
@@ -96,6 +98,16 @@ class MemoryStore implements DocumentStore {
     return updated;
   }
 }
+
+describe("deletion purge schedule", () => {
+  it("makes a confirmed deletion eligible at requestedAt and due 24h later", () => {
+    const requestedAt = new Date("2026-12-04T12:00:00.000Z");
+    expect(deletionPurgeAfter(requestedAt).toISOString()).toBe(requestedAt.toISOString());
+    expect(deletionDeadline(requestedAt).getTime()).toBe(
+      requestedAt.getTime() + 24 * 60 * 60 * 1000,
+    );
+  });
+});
 
 describe("DocumentAccess", () => {
   it("hides foreign-org documents as null", async () => {

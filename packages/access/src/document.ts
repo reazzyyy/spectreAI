@@ -89,10 +89,22 @@ export class DeletionConfirmationRequiredError extends Error {
 
 const HIDDEN_FROM_READERS = new Set<DocumentStatus>(["deletion_pending", "deleted"]);
 
-/** 24h physical-purge deadline from the moment the document becomes unreadable (D-019). */
+/**
+ * Deadline length for physical purge (D-019 / D-047).
+ * This is not a recovery window. Confirmed deletions are eligible immediately.
+ */
 export const DELETION_PURGE_DELAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * When a confirmed journal row may be purged. Equals `requestedAt` (D-047).
+ * The 24h deadline is {@link deletionDeadline}, not this value.
+ */
 export function deletionPurgeAfter(requestedAt: Date): Date {
+  return new Date(requestedAt.getTime());
+}
+
+/** Latest allowed completion time: requestedAt + 24h. Attempts continue after it. */
+export function deletionDeadline(requestedAt: Date): Date {
   return new Date(requestedAt.getTime() + DELETION_PURGE_DELAY_MS);
 }
 

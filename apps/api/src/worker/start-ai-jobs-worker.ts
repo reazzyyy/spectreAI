@@ -8,6 +8,7 @@ import {
 } from "../queue/ai-job-dispatch.js";
 import { AI_JOBS_QUEUE, bullmqRedisConnection } from "../queue/ai-jobs.queue.js";
 import type { AiJobHandler } from "../queue/ai-job-dispatch.js";
+import { startDocumentPurgeSchedule } from "../documents/purge-schedule.js";
 import { ExtractJobProcessor } from "./extract-job.processor.js";
 import { SearchPublishJobProcessor } from "./search-publish-job.processor.js";
 
@@ -100,9 +101,11 @@ export async function runAiJobsWorker(): Promise<void> {
   }
   await assertRuntimeDatabaseRole();
   const worker = await startAiJobsWorker({ redisUrl });
+  const purge = startDocumentPurgeSchedule();
   console.info(`[ai-jobs-worker] listening on queue ${AI_JOBS_QUEUE}`);
 
   const shutdown = async () => {
+    await purge.stop();
     await worker.close();
     process.exit(0);
   };

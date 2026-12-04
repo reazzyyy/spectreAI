@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DocumentAccess, DELETION_PURGE_DELAY_MS } from "@spectre/access";
+import { DocumentAccess } from "@spectre/access";
 import { createPrismaClient, withActorContext } from "@spectre/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaDocumentStore } from "../src/documents/prisma-document-store.js";
@@ -101,7 +101,7 @@ describe("document deletion lifecycle", () => {
     await Promise.all([migrator.$disconnect(), runtime.$disconnect()]);
   });
 
-  it("hides a confirmed document, keeps the blob key until the deadline, then purges once", async () => {
+  it("hides a confirmed document immediately and purges the blob on the next run", async () => {
     await withActorContext(runtime, { userId, organizationId: orgId }, async (tx) => {
       const access = new DocumentAccess(createPrismaDocumentStore(tx));
       await expect(
@@ -129,7 +129,7 @@ describe("document deletion lifecycle", () => {
     const journal = await migrator.deletionJournal.findFirst({
       where: { organizationId: orgId, objectId: documentId },
     });
-    expect(journal?.purgeAfter.getTime()).toBe(requestedAt.getTime() + DELETION_PURGE_DELAY_MS);
+    expect(journal?.purgeAfter.getTime()).toBe(requestedAt.getTime());
     expect(journal?.confirmerUserId).toBe(confirmerId);
 
     const deletedKeys: string[] = [];
@@ -139,22 +139,14 @@ describe("document deletion lifecycle", () => {
       },
     };
     expect(
-      await purgeDueDocumentDeletions(
-        migrator,
-        storage,
-        new Date(requestedAt.getTime() + 1000),
-        orgId,
-      ),
-    ).toBe(0);
-    expect(await migrator.document.findUnique({ where: { id: documentId } })).not.toBeNull();
-
-    expect(
-      await purgeDueDocumentDeletions(
-        migrator,
-        storage,
-        new Date(requestedAt.getTime() + DELETION_PURGE_DELAY_MS),
-        orgId,
-      ),
+      (
+        await purgeDueDocumentDeletions(
+          migrator,
+          storage,
+          new Date(requestedAt.getTime() + 1000),
+          orgId,
+        )
+      ).purged,
     ).toBe(1);
     expect(deletedKeys).toEqual([storageKey]);
     expect(await migrator.document.findUnique({ where: { id: documentId } })).toBeNull();
@@ -162,12 +154,14 @@ describe("document deletion lifecycle", () => {
     expect(await migrator.document.findUnique({ where: { id: keptId } })).not.toBeNull();
 
     expect(
-      await purgeDueDocumentDeletions(
-        migrator,
-        storage,
-        new Date(requestedAt.getTime() + DELETION_PURGE_DELAY_MS + 1000),
-        orgId,
-      ),
+      (
+        await purgeDueDocumentDeletions(
+          migrator,
+          storage,
+          new Date(requestedAt.getTime() + 2000),
+          orgId,
+        )
+      ).purged,
     ).toBe(0);
     const after = await migrator.deletionJournal.findFirst({
       where: { organizationId: orgId, objectId: documentId },

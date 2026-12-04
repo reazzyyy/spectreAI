@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -37,7 +37,33 @@ export class LocalObjectStorage {
     return readFile(this.resolvePath(storageKey));
   }
 
+  /**
+   * The root must already exist. A missing directory is not proof that objects
+   * were deleted: the worker may be pointed at the wrong DOCUMENT_STORAGE_ROOT.
+   * In production and staging the variable itself is required; the dev default
+   * is a different directory per working tree.
+   */
+  async assertAvailable(): Promise<void> {
+    const configured = process.env.DOCUMENT_STORAGE_ROOT?.trim() ?? "";
+    const appEnv = process.env.APP_ENV?.trim() ?? "";
+    if ((appEnv === "production" || appEnv === "staging") && configured.length === 0) {
+      throw storageRootUnavailable();
+    }
+    try {
+      const info = await stat(this.rootDir);
+      if (!info.isDirectory()) {
+        throw storageRootUnavailable();
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === "STORAGE_ROOT_UNAVAILABLE") {
+        throw error;
+      }
+      throw storageRootUnavailable();
+    }
+  }
+
   async delete(storageKey: string): Promise<void> {
+    await this.assertAvailable();
     try {
       await unlink(this.resolvePath(storageKey));
     } catch (error) {
@@ -47,6 +73,12 @@ export class LocalObjectStorage {
       }
     }
   }
+}
+
+function storageRootUnavailable(): Error {
+  const error = new Error("STORAGE_ROOT_UNAVAILABLE");
+  error.name = "STORAGE_ROOT_UNAVAILABLE";
+  return error;
 }
 
 export function createLocalObjectStorageFromEnv(): LocalObjectStorage {

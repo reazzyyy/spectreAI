@@ -23,6 +23,12 @@ const TERMINAL_STATUSES = new Set(["succeeded", "cancelled", "failed", "timed_ou
  * Does not log extracted text.
  */
 export class SearchPublishJobProcessor {
+  /**
+   * Test seam. Runs after the status read and before the search flag write,
+   * so a deletion committed on another connection is visible to the UPDATE.
+   */
+  constructor(private readonly beforeFlag?: () => Promise<void>) {}
+
   async process(jobId: string): Promise<void> {
     const prisma = createPrismaClient({ purpose: "migrator" });
     try {
@@ -123,11 +129,24 @@ export class SearchPublishJobProcessor {
       if (!extraction || extraction.textContent.trim() === "") {
         return extraction ? "EMPTY_TEXT" : "EXTRACTION_MISSING";
       }
+      if (this.beforeFlag) {
+        await this.beforeFlag();
+      }
 
-      await tx.documentVersion.updateMany({
-        where: { id: versionId, organizationId: job.organizationId },
-        data: { searchEligible: true },
-      });
+      const flagged = await tx.$executeRaw`
+        UPDATE document_versions AS dv
+        SET search_eligible = true
+        FROM documents AS d
+        WHERE dv.id = ${versionId}::uuid
+          AND dv.organization_id = ${job.organizationId}::uuid
+          AND d.id = dv.document_id
+          AND d.organization_id = dv.organization_id
+          AND d.current_version_id = dv.id
+          AND d.status::text = 'ready'
+      `;
+      if (flagged !== 1) {
+        return "DOCUMENT_NOT_PUBLISHABLE";
+      }
       await tx.aiJob.updateMany({
         where: { id: job.id, status: "running" },
         data: {
