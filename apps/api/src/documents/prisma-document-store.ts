@@ -114,12 +114,24 @@ export function createPrismaDocumentStore(tx: PrismaTxClient): DocumentStore {
       return mapRow(row);
     },
     async updateStatus(id, status) {
+      // deletion_pending is entered only by markDeletionPending, which also writes the journal.
+      // A later status write must not make the document readable again.
+      if (status === "deletion_pending" || status === "deleted") {
+        return null;
+      }
       try {
-        const row = await tx.document.update({
-          where: { id },
+        const updated = await tx.document.updateMany({
+          where: {
+            id,
+            status: { notIn: ["deletion_pending", "deleted"] },
+          },
           data: { status },
         });
-        return mapRow(row);
+        if (updated.count !== 1) {
+          return null;
+        }
+        const row = await tx.document.findUnique({ where: { id } });
+        return row ? mapRow(row) : null;
       } catch {
         return null;
       }
@@ -156,6 +168,10 @@ export function createPrismaDocumentStore(tx: PrismaTxClient): DocumentStore {
       const row = await tx.document.update({
         where: { id },
         data: { status: "deletion_pending" },
+      });
+      await tx.documentVersion.updateMany({
+        where: { documentId: id },
+        data: { searchEligible: false },
       });
       await tx.deletionJournal.upsert({
         where: {

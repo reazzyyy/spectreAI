@@ -41,6 +41,12 @@ export interface ExtractJobProcessorOptions {
   timeoutMs?: number;
   /** Defaults to the same 120s. Tests pass a short lease for a stale running row. */
   leaseMs?: number;
+  /**
+   * Test seam. Runs inside the commit transaction after the attempt is won
+   * and before the extraction row is written. A concurrent deletion uses
+   * another connection.
+   */
+  beforePersist?: () => Promise<void>;
 }
 
 /**
@@ -61,12 +67,14 @@ export class ExtractJobProcessor {
   private readonly extractText: (bytes: Buffer, mimeType: string) => Promise<ExtractResult>;
   private readonly timeoutMs: number;
   private readonly leaseMs: number;
+  private readonly beforePersist: (() => Promise<void>) | undefined;
 
   constructor(options: ExtractJobProcessorOptions = {}) {
     this.storage = options.storage ?? createLocalObjectStorageFromEnv();
     this.extractText = options.extractText ?? extractDocumentText;
     this.timeoutMs = options.timeoutMs ?? EXTRACT_TIMEOUT_MS;
     this.leaseMs = options.leaseMs ?? EXTRACT_RUNNING_LEASE_MS;
+    this.beforePersist = options.beforePersist;
   }
 
   async process(jobId: string): Promise<void> {
@@ -492,6 +500,9 @@ export class ExtractJobProcessor {
       });
       if (won.count !== 1) {
         return;
+      }
+      if (this.beforePersist) {
+        await this.beforePersist();
       }
       await tx.documentExtraction.upsert({
         where: { documentId: input.documentId },

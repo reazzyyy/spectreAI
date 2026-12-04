@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { DocumentAccess } from "@spectre/access";
-import { createPrismaClient, withActorContext, type PrismaClient } from "@spectre/db";
+import { createPrismaClient, withActorContext, type PrismaClient, type PrismaTxClient } from "@spectre/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { EXTRACT_JOB_TYPE } from "../src/documents/extract-limits.js";
+import { LocalObjectStorage } from "../src/documents/local-object-storage.js";
 import { createPrismaDocumentStore } from "../src/documents/prisma-document-store.js";
 import {
   alignPendingDeletionEligibility,
@@ -37,7 +41,7 @@ describe("document purge reliability", () => {
       const doc = await addDocument(migrator, fx, [shared, shared, extra]);
       const storage = new MemoryStorage([shared, extra]);
       const requestedAt = new Date("2026-12-01T00:00:00.000Z");
-      await journal(migrator, fx, doc.documentId, requestedAt, requestedAt);
+      await confirmPending(migrator, fx, doc.documentId, requestedAt);
       await migrator.auditEvent.create({
         data: {
           organizationId: fx.orgId,
@@ -91,7 +95,7 @@ describe("document purge reliability", () => {
       const absent = await addDocument(migrator, fx, [absentKey]);
       const now = new Date();
       for (const id of [down.documentId, partial.documentId, unknown.documentId, absent.documentId]) {
-        await journal(migrator, fx, id, now, now);
+        await confirmPending(migrator, fx, id, now);
       }
       const storage = new MemoryStorage([downKey, partialA, partialB, unknownKey]);
       storage.failCodes.set(downKey, "EACCES");
@@ -173,7 +177,7 @@ describe("document purge reliability", () => {
       const doc = await addDocument(migrator, fx, [key]);
       const storage = new MemoryStorage([key]);
       const now = new Date();
-      await journal(migrator, fx, doc.documentId, now, now);
+      await confirmPending(migrator, fx, doc.documentId, now);
       const failed = await purgeDueDocumentDeletions(migrator, storage, now, fx.orgId, {
         beforeCommit: async () => {
           throw new Error("db down");
@@ -204,7 +208,7 @@ describe("document purge reliability", () => {
       const storage = new MemoryStorage([key]);
       storage.delayMs = 40;
       const now = new Date();
-      await journal(migrator, fx, doc.documentId, now, now);
+      await confirmPending(migrator, fx, doc.documentId, now);
       const [left, right] = await Promise.all([
         purgeDueDocumentDeletions(migrator, storage, now, fx.orgId),
         purgeDueDocumentDeletions(migrator, storage, now, fx.orgId),
@@ -226,7 +230,7 @@ describe("document purge reliability", () => {
       const key = `late-${randomUUID()}`;
       const doc = await addDocument(migrator, fx, [key]);
       const requestedAt = new Date(Date.now() - 48 * 60 * 60 * 1000);
-      await journal(migrator, fx, doc.documentId, requestedAt, requestedAt);
+      await confirmPending(migrator, fx, doc.documentId, requestedAt);
       const storage = new MemoryStorage([key]);
       storage.failCodes.set(key, "EACCES");
       const blocked = await purgeDueDocumentDeletions(migrator, storage, new Date(), fx.orgId);
@@ -277,6 +281,18 @@ describe("document purge reliability", () => {
           purgeAfter: legacyPurge,
         },
       });
+      const otherId = randomUUID();
+      await migrator.deletionJournal.create({
+        data: {
+          organizationId: fx.orgId,
+          objectType: "workspace",
+          objectId: otherId,
+          requestedByUserId: fx.userId,
+          confirmerUserId: fx.confirmerId,
+          requestedAt: legacyRequested,
+          purgeAfter: legacyPurge,
+        },
+      });
       await migrator.deletionJournal.create({
         data: {
           organizationId: fx.orgId,
@@ -303,6 +319,11 @@ describe("document purge reliability", () => {
       expect(legacy.purgedAt).toBeNull();
       expect(done.purgeAfter.toISOString()).toBe(legacyPurge.toISOString());
       expect(done.purgedAt).not.toBeNull();
+      const other = await migrator.deletionJournal.findFirstOrThrow({
+        where: { organizationId: fx.orgId, objectType: "workspace", objectId: otherId },
+      });
+      expect(other.purgeAfter.toISOString()).toBe(legacyPurge.toISOString());
+      expect(other.requestedAt.toISOString()).toBe(legacyRequested.toISOString());
 
       const storage = new MemoryStorage([key]);
       const report = await purgeDueDocumentDeletions(
@@ -327,8 +348,8 @@ describe("document purge reliability", () => {
       const leftDoc = await addDocument(migrator, left, [leftKey]);
       const rightDoc = await addDocument(migrator, right, [rightKey]);
       const now = new Date();
-      await journal(migrator, left, leftDoc.documentId, now, now);
-      await journal(migrator, right, rightDoc.documentId, now, now);
+      await confirmPending(migrator, left, leftDoc.documentId, now);
+      await confirmPending(migrator, right, rightDoc.documentId, now);
       const storage = new MemoryStorage([leftKey, rightKey]);
       const report = await purgeDueDocumentDeletions(migrator, storage, now, left.orgId);
       expect(report.purged).toBe(1);
@@ -456,29 +477,28 @@ describe("document purge reliability", () => {
       const extra = `extra-${randomUUID()}`;
       const doc = await addDocument(migrator, fx, [first]);
       const storage = new MemoryStorage([first, extra]);
-      storage.onDelete = async (key) => {
-        if (key !== first || storage.calls.length !== 1) {
-          return;
-        }
-        await migrator.documentVersion.create({
-          data: {
-            organizationId: fx.orgId,
-            documentId: doc.documentId,
-            versionNumber: 2,
-            originalFileName: "next.txt",
-            mimeType: "text/plain",
-            byteSize: 1,
-            checksumSha256: "def",
-            storageKey: extra,
-            uploadedByUserId: fx.userId,
-          },
-        });
-      };
       const now = new Date();
-      await journal(migrator, fx, doc.documentId, now, now);
-      const blocked = await purgeDueDocumentDeletions(migrator, storage, now, fx.orgId);
+      await confirmPending(migrator, fx, doc.documentId, now);
+      const blocked = await purgeDueDocumentDeletions(migrator, storage, now, fx.orgId, {
+        beforeStorageDelete: async (tx) => {
+          await tx.documentVersion.create({
+            data: {
+              organizationId: fx.orgId,
+              documentId: doc.documentId,
+              versionNumber: 2,
+              originalFileName: "next.txt",
+              mimeType: "text/plain",
+              byteSize: 1,
+              checksumSha256: "def",
+              storageKey: extra,
+              uploadedByUserId: fx.userId,
+            },
+          });
+        },
+      });
       expect(blocked.incomplete).toBe(1);
       expect(blocked.purged).toBe(0);
+      expect(storage.calls).toEqual([]);
       expect(await migrator.document.findUnique({ where: { id: doc.documentId } })).not.toBeNull();
       const open = await migrator.deletionJournal.findFirst({
         where: { organizationId: fx.orgId, objectId: doc.documentId },
@@ -489,6 +509,226 @@ describe("document purge reliability", () => {
       expect(done.purged).toBe(1);
       expect(storage.objects.has(extra)).toBe(false);
       expect(await migrator.document.findUnique({ where: { id: doc.documentId } })).toBeNull();
+    } finally {
+      await fx.cleanup();
+    }
+  });
+
+  it("does not delete storage when the journal does not match deletion_pending", async () => {
+    const fx = await seed(migrator);
+    try {
+      const now = new Date();
+      const storage = new MemoryStorage([]);
+      const cases = ["ready", "processing", "archived"] as const;
+      const ids: string[] = [];
+      for (const status of cases) {
+        const doc = await addDocument(migrator, fx, [`key-${status}-${randomUUID()}`]);
+        await migrator.document.update({ where: { id: doc.documentId }, data: { status } });
+        await journal(migrator, fx, doc.documentId, now, now);
+        ids.push(doc.documentId);
+      }
+      const pending = await addDocument(migrator, fx, [`key-pending-${randomUUID()}`]);
+      await confirmPending(migrator, fx, pending.documentId, now);
+      storage.objects.add(`key-pending-${pending.documentId}`);
+      const pendingRow = await migrator.document.findUniqueOrThrow({ where: { id: pending.documentId } });
+      storage.objects.add(pendingRow.storageKey);
+
+      const report = await purgeDueDocumentDeletions(migrator, storage, now, fx.orgId);
+      expect(report.inconsistent).toBe(3);
+      expect(report.purged).toBe(1);
+      expect(storage.calls).toEqual([pendingRow.storageKey]);
+      for (const id of ids) {
+        expect(await migrator.document.findUnique({ where: { id } })).not.toBeNull();
+        const row = await migrator.deletionJournal.findFirst({
+          where: { organizationId: fx.orgId, objectId: id },
+        });
+        expect(row?.purgedAt).toBeNull();
+      }
+
+      const flipped = await addDocument(migrator, fx, [`flip-${randomUUID()}`]);
+      await confirmPending(migrator, fx, flipped.documentId, now);
+      const flippedStorage = new MemoryStorage([`unused-${randomUUID()}`]);
+      const blocked = await purgeDueDocumentDeletions(migrator, flippedStorage, now, fx.orgId, {
+        beforeStorageDelete: async (tx) => {
+          await tx.document.update({
+            where: { id: flipped.documentId },
+            data: { status: "ready" },
+          });
+        },
+      });
+      expect(blocked.inconsistent).toBe(4);
+      expect(blocked.purged).toBe(0);
+      expect(flippedStorage.calls).toEqual([]);
+      expect(
+        (await migrator.document.findUnique({ where: { id: flipped.documentId } }))?.status,
+      ).toBe("ready");
+
+      await migrator.document.update({
+        where: { id: ids[0] },
+        data: { status: "deletion_pending" },
+      });
+      const store = createPrismaDocumentStore(migrator);
+      expect(await store.updateStatus(ids[0]!, "ready")).toBeNull();
+      expect((await migrator.document.findUnique({ where: { id: ids[0] } }))?.status).toBe(
+        "deletion_pending",
+      );
+    } finally {
+      await fx.cleanup();
+    }
+  });
+
+  it("does not treat a missing storage root as a deleted object", async () => {
+    const fx = await seed(migrator);
+    const previousEnv = process.env.APP_ENV;
+    const previousRoot = process.env.DOCUMENT_STORAGE_ROOT;
+    try {
+      const key = `root-${randomUUID()}`;
+      const doc = await addDocument(migrator, fx, [key]);
+      const now = new Date();
+      await confirmPending(migrator, fx, doc.documentId, now);
+      process.env.APP_ENV = "production";
+      delete process.env.DOCUMENT_STORAGE_ROOT;
+      const storage = new LocalObjectStorage(path.join(tmpdir(), `missing-root-${randomUUID()}`));
+      const errors: string[] = [];
+      const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+        errors.push(args.map((item) => String(item)).join(" "));
+      });
+      const report = await purgeDueDocumentDeletions(migrator, storage, now, fx.orgId);
+      spy.mockRestore();
+      expect(report.purged).toBe(0);
+      expect(report.storageFailed).toBe(1);
+      expect(await migrator.document.findUnique({ where: { id: doc.documentId } })).not.toBeNull();
+      expect(errors.join(" ")).not.toContain(key);
+      expect(errors.join(" ")).toContain("STORAGE_ROOT_UNAVAILABLE");
+    } finally {
+      if (previousEnv === undefined) {
+        delete process.env.APP_ENV;
+      } else {
+        process.env.APP_ENV = previousEnv;
+      }
+      if (previousRoot === undefined) {
+        delete process.env.DOCUMENT_STORAGE_ROOT;
+      } else {
+        process.env.DOCUMENT_STORAGE_ROOT = previousRoot;
+      }
+      await fx.cleanup();
+    }
+  });
+
+  it("drops a document that is deleted while extract or search publish is still committing", async () => {
+    const fx = await seed(migrator);
+    try {
+      await migrator.organizationMembership.create({
+        data: { organizationId: fx.orgId, userId: fx.userId, role: "member", status: "active" },
+      });
+      const key = `race-${randomUUID()}`;
+      const doc = await addDocument(migrator, fx, [key]);
+      const text = "исходный текст";
+      await migrator.documentExtraction.create({
+        data: {
+          organizationId: fx.orgId,
+          documentId: doc.documentId,
+          documentVersionId: doc.versionIds[0]!,
+          charCount: text.length,
+          extractor: "test",
+          textContent: text,
+        },
+      });
+      await migrator.documentVersion.update({
+        where: { id: doc.versionIds[0]! },
+        data: { searchEligible: true },
+      });
+      await migrator.document.update({
+        where: { id: doc.documentId },
+        data: { status: "processing" },
+      });
+      const extractJobId = randomUUID();
+      await migrator.aiJob.create({
+        data: {
+          id: extractJobId,
+          organizationId: fx.orgId,
+          documentId: doc.documentId,
+          createdByUserId: fx.userId,
+          type: EXTRACT_JOB_TYPE,
+          status: "queued",
+          maxAttempts: 1,
+          idempotencyKey: `extract-${extractJobId}`,
+        },
+      });
+      let extracted = false;
+      const processor = new ExtractJobProcessor({
+        storage: { get: async () => Buffer.from("bytes") } as unknown as LocalObjectStorage,
+        extractText: async () => {
+          extracted = true;
+          return { ok: true, text: "новый текст", pageCount: null, extractor: "test" };
+        },
+        beforePersist: async () => {
+          await migrator.$transaction(async (tx: PrismaTxClient) => {
+            await createPrismaDocumentStore(tx).markDeletionPending(doc.documentId, {
+              actorUserId: fx.userId,
+              confirmerUserId: fx.confirmerId,
+              requestedAt: new Date(),
+              purgeAfter: new Date(),
+            });
+          });
+        },
+      });
+      await processor.process(extractJobId);
+      expect(extracted).toBe(true);
+      expect((await migrator.document.findUnique({ where: { id: doc.documentId } }))?.status).toBe(
+        "deletion_pending",
+      );
+      expect(
+        (await migrator.documentExtraction.findUnique({ where: { documentId: doc.documentId } }))
+          ?.textContent,
+      ).toBe(text);
+      expect(
+        (await migrator.documentVersion.findUnique({ where: { id: doc.versionIds[0]! } }))
+          ?.searchEligible,
+      ).toBe(false);
+
+      await migrator.document.update({
+        where: { id: doc.documentId },
+        data: { status: "ready" },
+      });
+      await migrator.documentVersion.update({
+        where: { id: doc.versionIds[0]! },
+        data: { searchEligible: true },
+      });
+      const publishJobId = randomUUID();
+      await migrator.aiJob.create({
+        data: {
+          id: publishJobId,
+          organizationId: fx.orgId,
+          documentId: doc.documentId,
+          createdByUserId: fx.userId,
+          type: SEARCH_PUBLISH_JOB_TYPE,
+          status: "queued",
+          idempotencyKey: searchPublishIdempotencyKey(doc.versionIds[0]!),
+        },
+      });
+      await new SearchPublishJobProcessor(async () => {
+        await migrator.$transaction(async (tx: PrismaTxClient) => {
+          await tx.document.update({
+            where: { id: doc.documentId },
+            data: { status: "deletion_pending" },
+          });
+          await tx.documentVersion.updateMany({
+            where: { documentId: doc.documentId },
+            data: { searchEligible: false },
+          });
+        });
+      }).process(publishJobId);
+      expect((await migrator.document.findUnique({ where: { id: doc.documentId } }))?.status).toBe(
+        "deletion_pending",
+      );
+      expect(
+        (await migrator.documentVersion.findUnique({ where: { id: doc.versionIds[0]! } }))
+          ?.searchEligible,
+      ).toBe(false);
+      expect((await migrator.aiJob.findUnique({ where: { id: publishJobId } }))?.lastErrorCode).toBe(
+        "DOCUMENT_NOT_PUBLISHABLE",
+      );
     } finally {
       await fx.cleanup();
     }
@@ -568,6 +808,7 @@ async function seed(db: PrismaClient): Promise<Fixture> {
     confirmerId,
     workspaceId,
     async cleanup() {
+      await db.organizationMembership.deleteMany({ where: { organizationId: orgId } });
       await db.auditEvent.deleteMany({ where: { organizationId: orgId } });
       await db.aiJob.deleteMany({ where: { organizationId: orgId } });
       await db.deletionJournal.deleteMany({ where: { organizationId: orgId } });
@@ -635,6 +876,20 @@ async function addDocument(
     data: { currentVersionId: versionIds[0], status: "ready" },
   });
   return { documentId, versionIds };
+}
+
+async function confirmPending(
+  db: PrismaClient,
+  fx: Fixture,
+  documentId: string,
+  requestedAt: Date,
+  purgeAfter: Date = requestedAt,
+): Promise<void> {
+  await db.document.update({
+    where: { id: documentId },
+    data: { status: "deletion_pending" },
+  });
+  await journal(db, fx, documentId, requestedAt, purgeAfter);
 }
 
 async function journal(

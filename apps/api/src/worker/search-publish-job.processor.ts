@@ -23,6 +23,12 @@ const TERMINAL_STATUSES = new Set(["succeeded", "cancelled", "failed", "timed_ou
  * Does not log extracted text.
  */
 export class SearchPublishJobProcessor {
+  /**
+   * Test seam. Runs after the status read and before the search flag write,
+   * so a deletion committed on another connection is visible to the UPDATE.
+   */
+  constructor(private readonly beforeFlag?: () => Promise<void>) {}
+
   async process(jobId: string): Promise<void> {
     const prisma = createPrismaClient({ purpose: "migrator" });
     try {
@@ -122,6 +128,9 @@ export class SearchPublishJobProcessor {
       });
       if (!extraction || extraction.textContent.trim() === "") {
         return extraction ? "EMPTY_TEXT" : "EXTRACTION_MISSING";
+      }
+      if (this.beforeFlag) {
+        await this.beforeFlag();
       }
 
       const flagged = await tx.$executeRaw`

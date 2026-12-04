@@ -41,7 +41,7 @@ export function startDocumentPurgeSchedule(options?: {
         ? await options.run()
         : await purgeDueDocumentDeletions(db, storage, new Date());
       console.info(
-        `document_purge purged=${report.purged} storage_failed=${report.storageFailed} unresolved=${report.unresolved} db_failed=${report.dbFailed} incomplete=${report.incomplete} overdue=${report.overdue}`,
+        `document_purge purged=${report.purged} storage_failed=${report.storageFailed} unresolved=${report.unresolved} db_failed=${report.dbFailed} incomplete=${report.incomplete} inconsistent=${report.inconsistent} overdue=${report.overdue}`,
       );
     } catch (error) {
       console.error(error instanceof Error ? error.name : "PURGE_FAILED");

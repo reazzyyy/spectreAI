@@ -65,10 +65,16 @@ export class AiJobsService {
           maxAttempts: EXTRACT_MAX_ATTEMPTS,
         },
       });
-      await tx.document.update({
-        where: { id: input.documentId },
+      const moved = await tx.document.updateMany({
+        where: {
+          id: input.documentId,
+          status: { notIn: ["deletion_pending", "deleted"] },
+        },
         data: { status: "processing" },
       });
+      if (moved.count !== 1) {
+        throw new Error("DOCUMENT_DELETION_PENDING");
+      }
       await tx.outboxEvent.create({
         data: {
           id: outboxId,
