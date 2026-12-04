@@ -124,10 +124,20 @@ export class SearchPublishJobProcessor {
         return extraction ? "EMPTY_TEXT" : "EXTRACTION_MISSING";
       }
 
-      await tx.documentVersion.updateMany({
-        where: { id: versionId, organizationId: job.organizationId },
-        data: { searchEligible: true },
-      });
+      const flagged = await tx.$executeRaw`
+        UPDATE document_versions AS dv
+        SET search_eligible = true
+        FROM documents AS d
+        WHERE dv.id = ${versionId}::uuid
+          AND dv.organization_id = ${job.organizationId}::uuid
+          AND d.id = dv.document_id
+          AND d.organization_id = dv.organization_id
+          AND d.current_version_id = dv.id
+          AND d.status::text = 'ready'
+      `;
+      if (flagged !== 1) {
+        return "DOCUMENT_NOT_PUBLISHABLE";
+      }
       await tx.aiJob.updateMany({
         where: { id: job.id, status: "running" },
         data: {

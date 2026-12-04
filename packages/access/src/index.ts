@@ -23,6 +23,7 @@ export {
   DeletionConfirmationRequiredError,
   independentConfirmer,
   deletionPurgeAfter,
+  deletionDeadline,
   DELETION_PURGE_DELAY_MS,
   type DeletionConfirmation,
   type DeletionOutcome,

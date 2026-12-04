@@ -497,6 +497,8 @@ model DeletionJournal {
   requestedByUserId String       @map("requested_by_user_id") @db.Uuid
   confirmerUserId   String       @map("confirmer_user_id") @db.Uuid
   requestedAt       DateTime     @map("requested_at")
+  /// Eligible-from time. For a confirmed document this is requestedAt (D-047).
+  /// The 24h deadline is requestedAt + 24h and is not stored in this column.
   purgeAfter        DateTime     @map("purge_after")
   purgedAt          DateTime?    @map("purged_at")
 

@@ -102,6 +102,10 @@ export class ExtractJobProcessor {
         await this.failPermanent(prisma, jobId, attempt, "DOCUMENT_NOT_FOUND", null);
         return;
       }
+      if (document.status === "deletion_pending" || document.status === "deleted") {
+        await this.failJobOnly(prisma, jobId, attempt, "DOCUMENT_DELETION_PENDING");
+        return;
+      }
       if (!document.currentVersionId) {
         await this.failPermanent(prisma, jobId, attempt, "VERSION_MISSING", documentId);
         return;
@@ -308,10 +312,7 @@ export class ExtractJobProcessor {
       return;
     }
     if (!retry) {
-      await prisma.document.update({
-        where: { id: input.documentId },
-        data: { status: "processing_failed" },
-      });
+      await this.setStatusUnlessDeleting(prisma, input.documentId, "processing_failed");
       return;
     }
     throw new ExtractRetryError(input.errorCode || PARSER_ERROR);
@@ -333,11 +334,39 @@ export class ExtractJobProcessor {
       },
     });
     if (documentId) {
-      await prisma.document.update({
-        where: { id: documentId },
-        data: { status: "processing_failed" },
-      });
+      await this.setStatusUnlessDeleting(prisma, documentId, "processing_failed");
     }
+  }
+
+  /** Fails the job and leaves a confirmed deletion hidden (D-047). */
+  private async failJobOnly(
+    prisma: PrismaClient,
+    jobId: string,
+    attempt: number,
+    errorCode: string,
+  ): Promise<void> {
+    await prisma.aiJob.updateMany({
+      where: { id: jobId, status: "running", attemptCount: attempt },
+      data: {
+        status: "failed",
+        lastErrorCode: errorCode,
+        completedAt: new Date(),
+      },
+    });
+  }
+
+  private async setStatusUnlessDeleting(
+    prisma: PrismaClient,
+    documentId: string,
+    status: "processing_failed",
+  ): Promise<void> {
+    await prisma.document.updateMany({
+      where: {
+        id: documentId,
+        status: { notIn: ["deletion_pending", "deleted"] },
+      },
+      data: { status },
+    });
   }
 
   private async markTimedOut(
@@ -357,10 +386,7 @@ export class ExtractJobProcessor {
     if (updated.count !== 1) {
       return;
     }
-    await prisma.document.update({
-      where: { id: documentId },
-      data: { status: "processing_failed" },
-    });
+    await this.setStatusUnlessDeleting(prisma, documentId, "processing_failed");
   }
 
   /**
@@ -441,6 +467,21 @@ export class ExtractJobProcessor {
 
     let committed = false;
     await prisma.$transaction(async (tx: PrismaClient) => {
+      const fresh = await tx.document.findUnique({
+        where: { id: input.documentId },
+        select: { status: true },
+      });
+      if (!fresh || fresh.status === "deletion_pending" || fresh.status === "deleted") {
+        await tx.aiJob.updateMany({
+          where: { id: input.jobId, status: "running", attemptCount: input.attempt },
+          data: {
+            status: "failed",
+            lastErrorCode: "DOCUMENT_DELETION_PENDING",
+            completedAt: new Date(),
+          },
+        });
+        return;
+      }
       const won = await tx.aiJob.updateMany({
         where: { id: input.jobId, status: "running", attemptCount: input.attempt },
         data: {
@@ -474,10 +515,16 @@ export class ExtractJobProcessor {
           textContent: input.text,
         },
       });
-      await tx.document.update({
-        where: { id: input.documentId },
+      const visible = await tx.document.updateMany({
+        where: {
+          id: input.documentId,
+          status: { notIn: ["deletion_pending", "deleted"] },
+        },
         data: { status: "ready" },
       });
+      if (visible.count !== 1) {
+        throw new Error("DOCUMENT_DELETION_PENDING");
+      }
       committed = true;
     });
     if (!committed) {
