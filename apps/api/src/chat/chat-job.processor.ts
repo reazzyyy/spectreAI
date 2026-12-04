@@ -25,7 +25,9 @@ class PublishAborted extends Error {
 }
 
 /**
- * Processes chat.generate AIJobs via Synthetic AiGateway only (D-012 / O-002).
+ * Processes chat.generate AIJobs. This processor stays on its injected gateway.
+ * The worker constructs it without the API env gateway, so a valid RegCloud
+ * opt-in does not move chat off Synthetic until QR2-S05 (AI-01).
  * One compare-and-swap owns the running attempt. The model call is outside the
  * database transaction. Commit publishes the assistant only while the generation
  * is still running, in the same transaction as the snapshot.
@@ -40,6 +42,14 @@ export class ChatJobProcessor {
   beforeCommit: (() => Promise<void>) | null = null;
 
   constructor(private readonly gateway: AiGateway = new AiGateway()) {}
+
+  /**
+   * Provider actually used by this processor. Startup diagnostics read this
+   * instead of the API process route.
+   */
+  get routeProviderId(): string {
+    return this.gateway.providerId;
+  }
 
   async process(jobId: string): Promise<void> {
     const migrator = createPrismaClient({ purpose: "migrator" });

@@ -50,51 +50,62 @@ describe("SyntheticAIProvider", () => {
     });
   });
 
-  it("routes D3 to a configured external provider", async () => {
-    const calls: string[] = [];
-    const gateway = new AiGateway({
-      providerId: "openai",
-      async generateText(request) {
-        calls.push(request.messages.map((message) => message.content).join("\n"));
+  it("rejects an unregistered adapter even when its providerId says regcloud", async () => {
+    let called = false;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const unregistered = {
+      providerId: "regcloud",
+      async generateText() {
+        called = true;
         return {
-          text: request.messages[0]?.content ?? "",
-          providerId: "openai",
+          text: "should-not-run",
+          providerId: "regcloud",
           modelId: "gpt-test",
           synthetic: false,
           usage: { inputTokens: 3, outputTokens: 2 },
-          cost: { amount: "0.000001", currency: "RUB" },
+          cost: null,
         };
       },
-    });
+    };
 
-    const result = await gateway.generateText({
-      operationId: "chat-1",
-      dataClass: "D3",
-      messages: [{ role: "user", content: "hi" }],
-    });
-
-    expect(result.providerId).toBe("openai");
-    expect(result.synthetic).toBe(false);
-    expect(calls).toEqual(["hi"]);
+    expect(() => new AiGateway(unregistered as never)).toThrow(
+      expect.objectContaining({ code: "AI_PROVIDER_NOT_ALLOWED" }),
+    );
+    expect(called).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 
-  it("stays synthetic when env names an external provider but none is configured", async () => {
+  it("keeps a synthetic instance synthetic after env later asks for external", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const previousMode = process.env.AI_EXECUTION_MODE;
+    const previousKey = process.env.REGCLOUD_API_KEY;
     const gateway = new AiGateway();
+    process.env.AI_EXECUTION_MODE = "external";
+    process.env.REGCLOUD_API_KEY = "late-key";
 
-    const result = await gateway.generateText(
-      {
+    try {
+      const result = await gateway.generateText({
         operationId: "chat-env",
         dataClass: "D3",
         messages: [{ role: "user", content: "hello" }],
-      },
-      { AI_PROVIDER: "openai" },
-    );
-
-    expect(result.synthetic).toBe(true);
-    expect(result.providerId).toBe("synthetic");
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+      });
+      expect(result.synthetic).toBe(true);
+      expect(result.providerId).toBe("synthetic");
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      if (previousMode === undefined) {
+        delete process.env.AI_EXECUTION_MODE;
+      } else {
+        process.env.AI_EXECUTION_MODE = previousMode;
+      }
+      if (previousKey === undefined) {
+        delete process.env.REGCLOUD_API_KEY;
+      } else {
+        process.env.REGCLOUD_API_KEY = previousKey;
+      }
+      fetchSpy.mockRestore();
+    }
   });
 
   it("runs D3 chat text in-process when no external provider is configured", async () => {
@@ -140,7 +151,11 @@ describe("SyntheticAIProvider", () => {
       }),
     );
 
-    const result = await gateway.generateText(syntheticRequest);
+    const result = await gateway.generateText({
+      operationId: "op-regcloud",
+      dataClass: "D3",
+      messages: [{ role: "user", content: "ping" }],
+    });
 
     expect(result.providerId).toBe("regcloud");
     expect(result.modelId).toBe("deepseek-v4.1-flash");

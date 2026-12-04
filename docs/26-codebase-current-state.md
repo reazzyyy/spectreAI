@@ -3,6 +3,7 @@
 **Статус:** CONFIRMED как снимок scaffold на дату ниже; не заменяет продуктовые спецификации и не утверждает MVP.  
 **Дата снимка кода:** 2026-11-25 (quality S1–S16; chat UI; DocumentVersion v1; P0-01…P0-06)  
 **Сверка статусов решений:** 2026-11-26 (W-001–W-020, W-014a, **D-024**, **D-025–D-042**). D-042 (`APP_ENV`) и D-036 (вход через `spectre_auth`) включены. Код S0/S7/S8/S10 на эту дату не менялся. Bootstrap и проверка runtime-роли по-прежнему смотрят на `NODE_ENV`. Приглашения, аудит и постановка job всё ещё на migrator.  
+**Уточнение 2026-12-04 (QR2-S01):** шлюз API fail-closed по D-046. Чат-воркер при валидном external opt-in остаётся Synthetic до QR2-S05. O-002 не закрыт.
 **Источник истины по решениям:** `docs/decisions-log.md`  
 **План:** `tasks/roadmap.md` / `tasks/plan.md`. Долги Фазы 2: `tasks/phase2-debt.md` (confirmer по D-039 ещё не в коде, email, Chromatic…).
 
@@ -17,7 +18,7 @@
 | Утверждение | Статус в коде |
 |---|---|
 | Стек D-008 (Next.js, NestJS, PostgreSQL, Prisma, Redis/BullMQ) | Каркас есть; API и web поднимаются локально |
-| SyntheticAIProvider (D-012) | Реализован; внешнего OpenAI SDK нет. `AiGateway` по умолчанию synthetic; при настроенном ключе Рег.облака + external-режиме маршрутизирует в `RegCloudProvider` (opt-in, D-046) |
+| SyntheticAIProvider (D-012, D-046) | Реализован; внешнего OpenAI SDK нет. По умолчанию synthetic. Полный opt-in собирает `RegCloudProvider` только для D3 и только `https://ai.reg.cloud/v1`. Чат-воркер этот шлюз пока не использует |
 | Client / Matter (D-009) | Prisma-модели есть; HTTP CRU+list для Client/Matter через `@spectre/access` + Prisma (hard delete нет) |
 | Сессии / User / Membership | Scaffold: email+password login, HttpOnly cookie, `ACTOR_CONTEXT` из Session |
 | CSRF (W-014 / W-014a) | Origin allowlist (`WEB_ORIGIN`) + double-submit (`spectre_csrf` + `X-CSRF-Token`); login выдаёт CSRF cookie |
@@ -26,7 +27,7 @@
 | MFA / SSO (O-008) | **Не реализовано** |
 | Workspace как сущность | Prisma + `WorkspaceAccess` + HTTP; content-visible list — single SQL; cursor pagination (**D-026**) |
 | PostgreSQL RLS (W-020) | Org GUC на tenant tables; **documents** + **conversations/messages/ai_generations** — workspace + PRIVATE/WORKSPACE ACL; **users/sessions/organizations** — FORCE RLS для `spectre_app`. Вход и сессия — роль `spectre_auth` и `SECURITY DEFINER` (**D-036**). Приглашения, аудит и постановка job всё ещё через migrator. Grant policies нет (**W-020 не полный**) |
-| Chat (5A–5B) | Models+RLS+ACL; HTTP chat; Outbox + Synthetic worker; ContextSnapshot/Item + MessageSource (conversation_only); **thin chat UI** on project Чаты tab; **нет** DocumentVersion docs in context |
+| Chat (5A–5B) | Models+RLS+ACL; HTTP chat; Outbox; `ChatJobProcessor` остаётся Synthetic до QR2-S05, даже если шлюз API — RegCloud; ContextSnapshot/Item + MessageSource (conversation_only); **thin chat UI** on project Чаты tab; **нет** DocumentVersion docs in context |
 | Загрузка документов | Two-phase `uploading`→blob→`uploaded`; disk temp multipart; DOCX CD walk + PDF `/Encrypt` reject; enqueue extract. Hard delete только `uploading`. Подтверждённое удаление прячет документ сразу (`deletion_pending`, без `storageKey` в чтении) и пишет `deletion_journal`; физическая очистка — `purge:deletions` после 24 ч (**D-038**). Без второго user id удаление не выполняется (**D-039**). Матрица confirmer и удаление Workspace — Phase 10 |
 | AIJob + ai-jobs worker | Prisma `AIJob` / `DocumentExtraction`; BullMQ `ai-jobs`; one dispatcher (`worker:ai`); extract outbox + BullMQ retry (max 3); scan/`NO_TEXT_LAYER` → failed without retry (**D-031**) |
 | Rate limit / audit | Redis fixed window `INCR`+`EXPIRE` (login/upload/ai/invite). Local/CI без Redis — fail-open. `APP_ENV=production` не стартует без `REDIS_URL`; ошибка Redis на защищённом бакете — `503 RATE_LIMIT_UNAVAILABLE` (**D-040**). Thin `audit_events` (login/logout/upload/download, без content) |
@@ -43,7 +44,7 @@ spectreAI/
 │   └── web/          @spectre/web    Next.js 16.4.6 shell, порт 3001
 ├── packages/
 │   ├── access/       @spectre/access Client/Matter/Workspace/Document/Conversation ACL
-│   ├── ai-gateway/   @spectre/ai-gateway SyntheticAIProvider + AiGateway; RegCloudProvider вне production-пути
+│   ├── ai-gateway/   @spectre/ai-gateway Synthetic по умолчанию; RegCloud только в шлюзе API при полном D-046 opt-in
 │   └── db/           @spectre/db     Prisma 7 schema + migrations
 ├── docs/             Канонические спецификации и этот AS-IS снимок
 ├── tasks/            План и чеклист текущей итерации
@@ -147,11 +148,12 @@ Next.js App Router + **FSD (D-023)**: `app` / `widgets` / `features` / `entities
 - Константа статусов AIJob (D-011): `queued|running|succeeded|failed|cancelled|timed_out`.
 - `SyntheticAIProvider.generateText` — in-process echo. It does not classify data and does not call the network.
 - `classifyUntrustedText()` — chat and posted text are `D3`. A client `dataClass` is not used.
-- `assertTransferAllowed` — внешний режим больше не блокируется (O-002 закрыт, D-046). Внешний путь opt-in и достижим только когда gateway собран с настроенным внешним провайдером.
-- `createGatewayFromEnv` — единственная точка opt-in: возвращает `RegCloudProvider` только при `REGCLOUD_API_KEY` + external-режиме (`AI_EXECUTION_MODE=external` / `AI_PROVIDER=regcloud`); иначе synthetic.
-- Production-путь: по умолчанию `SyntheticAIProvider` in-process (`providerId: "synthetic"`, `modelId: "synthetic-echo"`, `cost=0`); при настроенном ключе — `RegCloudProvider` (OpenAI-совместимый `POST /chat/completions`).
-- `RegCloudProvider` — прямой HTTP-клиент API Рег.облака. Ключ только в конструкторе. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. `cost` считается по таблице цен (`pricing.ts`, ₽/1M токенов, «verify»). Embedding/rerank нет.
-- `pnpm --filter @spectre/ai-gateway benchmark` — ручной скрипт (`scripts/benchmark.ts`) на hardcoded `synthetic_fixture`. Ключ из `REGCLOUD_API_KEY` / `.env`; без ключа код 2. В production `AiGateway` не входит. Живой прогон не в CI.
+- `assertTransferAllowed` — наружу только D3 на уже собранном RegCloud (D-046). Synthetic in-process по-прежнему принимает известные классы, включая D4 и `synthetic_fixture`. Неизвестный класс — `AI_DATA_POLICY_BLOCKED`. O-002 не закрыт. Вставленный в текст документ или секрет не распознаётся.
+- `resolveAiRouting` / `createGatewayFromEnv` — `AI_EXECUTION_MODE` (unset/synthetic/external) и `AI_PROVIDER` (unset/synthetic/regcloud) проверяются отдельно. RegCloud собирается только при ключе и непротиворечивом external-запросе. Неполный opt-in остаётся Synthetic и даёт код причины без ключа. Неизвестное значение, конфликт флагов и любой `REGCLOUD_BASE_URL`, кроме `https://ai.reg.cloud/v1`, — `AI_CONFIG_INVALID` до сети. Фактический режим фиксируется экземпляром шлюза и не перечитывает `process.env` на generate.
+- Штатная фабрика конструирует только `SyntheticAIProvider` или `RegCloudProvider`. Объект с произвольным `providerId` получает `AI_PROVIDER_NOT_ALLOWED` и не вызывается.
+- `RegCloudProvider` ходит только на `https://ai.reg.cloud/v1`, с `redirect: "error"`. Прямой `generateText` для не-D3 и `listModels` с другим URL не вызывают fetch. Ошибка провайдера — `AI_PROVIDER_ERROR` без тела ответа и без ключа. `cost` считается по таблице цен (`pricing.ts`, ₽/1M токенов, «verify»). Неизвестный usage по-прежнему может стать 0 (COST-01, не этот срез). Embedding/rerank нет.
+- API-процесс логирует свой маршрут и не описывает им чат-воркер. `POST /ai/generate` во внешнем режиме — техническое испытание до QR2-S04/S05, не пилот. Воркер валидирует тот же конфиг и при ошибке не стартует; `ChatJobProcessor` остаётся Synthetic.
+- `pnpm --filter @spectre/ai-gateway benchmark` — фикстуры остаются `synthetic_fixture` и не переклассифицированы. Скрипт выходит с кодом 2 до любого HTTP, включая `listModels`, пока нет отдельного допуска QR2-S08. Живой прогон не в CI. Веса юридической оценки не утверждены.
 
 ### 4.3 `@spectre/db`
 
@@ -286,7 +288,7 @@ Extract caps scaffold (**D-030**): 300 pages / 2M chars / 120s / maxAttempts 3. 
 - Postgres: образ `pgvector/pgvector:pg16`, user/password/db `spectre`, порт `5432`.
 - Redis: `redis:7-alpine`, порт `6379`.
 
-`.env.example`: `APP_ENV` (**D-042**; пусто = development), `DATABASE_URL` (migrator), `DATABASE_URL_RUNTIME` (`spectre_app`), `DATABASE_URL_AUTH` (`spectre_auth`, **D-036**), `REDIS_URL`, `PORT`, `API_ORIGIN`, `WEB_ORIGIN` (CSRF), optional `INVITE_DEV_TOKEN_ENABLED`, optional `BOOTSTRAP_*` (dev-only W-012), optional `DOCUMENT_STORAGE_ROOT`, commented `REGCLOUD_API_KEY` / `REGCLOUD_BASE_URL` (benchmark only, no real key). Файл `.env` не коммитится. Каталог `.data/` в `.gitignore`. Пароли compose/runtime/bootstrap — не для shared/production. Opaque DB sessions (без отдельного signing secret).
+`.env.example`: `APP_ENV` (**D-042**; пусто = development), `DATABASE_URL` (migrator), `DATABASE_URL_RUNTIME` (`spectre_app`), `DATABASE_URL_AUTH` (`spectre_auth`, **D-036**), `REDIS_URL`, `PORT`, `API_ORIGIN`, `WEB_ORIGIN` (CSRF), optional `INVITE_DEV_TOKEN_ENABLED`, optional `BOOTSTRAP_*` (dev-only W-012), optional `DOCUMENT_STORAGE_ROOT`, commented `REGCLOUD_API_KEY` / `REGCLOUD_BASE_URL=https://ai.reg.cloud/v1` / `AI_EXECUTION_MODE` / `AI_PROVIDER` (opt-in D-046, no real key). Чужой URL или конфликт флагов не даёт процессу стартовать. Файл `.env` не коммитится. Каталог `.data/` в `.gitignore`. Пароли compose/runtime/bootstrap — не для shared/production. Opaque DB sessions (без отдельного signing secret).
 
 ## 7. Тесты (что покрыто)
 

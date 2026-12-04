@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AiGatewayError, RegCloudProvider } from "../src/index.js";
-import { SYNTHETIC_FIXTURES, assertSyntheticFixtures } from "./fixtures.js";
+import {
+  SYNTHETIC_FIXTURES,
+  assertSyntheticFixtures,
+  type SyntheticBenchmarkFixture,
+} from "./fixtures.js";
 
 const DEFAULT_BASE_URL = "https://ai.reg.cloud/v1";
 const BENCHMARK_TIMEOUT_MS = 120_000;
@@ -98,6 +102,25 @@ function userArgs(): string[] {
   });
 }
 
+/**
+ * QR2-S01 blocks a live external run while fixtures stay `synthetic_fixture`.
+ * A separate owner approval in QR2-S08 is required before any network call,
+ * including `listModels`. Fixtures are not reclassified as D3.
+ */
+export function benchmarkStartupRefusal(
+  fixtures: readonly { dataClass: string }[],
+): "SYNTHETIC_FIXTURE_REQUIRED" | "EXTERNAL_SYNTHETIC_BENCHMARK_NOT_APPROVED" | null {
+  try {
+    assertSyntheticFixtures(fixtures as readonly SyntheticBenchmarkFixture[]);
+  } catch {
+    return "SYNTHETIC_FIXTURE_REQUIRED";
+  }
+  if (fixtures.some((fixture) => fixture.dataClass === "synthetic_fixture")) {
+    return "EXTERNAL_SYNTHETIC_BENCHMARK_NOT_APPROVED";
+  }
+  return null;
+}
+
 function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) {
@@ -106,17 +129,22 @@ function isDirectRun(): boolean {
   return import.meta.url === pathToFileURL(resolve(entry)).href;
 }
 
-async function main(): Promise<void> {
-  if (userArgs().length > 0) {
-    console.error("benchmark does not accept arguments");
-    process.exit(2);
+export async function runBenchmark(): Promise<number> {
+  const refusal = benchmarkStartupRefusal(SYNTHETIC_FIXTURES);
+  if (refusal === "SYNTHETIC_FIXTURE_REQUIRED") {
+    console.error("benchmark refused: fixtures must be synthetic_fixture");
+    return 2;
+  }
+  if (refusal === "EXTERNAL_SYNTHETIC_BENCHMARK_NOT_APPROVED") {
+    console.error(
+      "benchmark refused: external synthetic_fixture calls are not approved until QR2-S08",
+    );
+    return 2;
   }
 
-  try {
-    assertSyntheticFixtures(SYNTHETIC_FIXTURES);
-  } catch {
-    console.error("benchmark refused: fixtures must be synthetic_fixture");
-    process.exit(2);
+  if (userArgs().length > 0) {
+    console.error("benchmark does not accept arguments");
+    return 2;
   }
 
   const envPath = fileURLToPath(new URL("../../../.env", import.meta.url));
@@ -126,7 +154,7 @@ async function main(): Promise<void> {
     console.error(
       "Set REGCLOUD_API_KEY in the environment or the repo .env. This benchmark is synthetic/test only.",
     );
-    process.exit(2);
+    return 2;
   }
 
   let host = "invalid-base-url";
@@ -142,7 +170,7 @@ async function main(): Promise<void> {
     host = url.host;
   } catch {
     console.error("REGCLOUD_BASE_URL must be an http(s) URL without userinfo");
-    process.exit(2);
+    return 2;
   }
 
   console.log(`host: ${host}`);
@@ -160,7 +188,7 @@ async function main(): Promise<void> {
     listed = await probe.listModels();
   } catch (error) {
     console.error(error instanceof AiGatewayError ? error.code : "AI_PROVIDER_ERROR");
-    process.exit(1);
+    return 1;
   }
 
   console.log("models:");
@@ -240,9 +268,7 @@ async function main(): Promise<void> {
   for (const row of rows) {
     console.log(row);
   }
-  if (failed) {
-    process.exit(1);
-  }
+  return failed ? 1 : 0;
 }
 
 function estimateRub(modelId: string, inputTokens: number, outputTokens: number): number | null {
@@ -278,8 +304,14 @@ function formatRow(
 }
 
 if (isDirectRun()) {
-  main().catch(() => {
-    console.error("AI_PROVIDER_ERROR");
-    process.exit(1);
-  });
+  runBenchmark()
+    .then((code) => {
+      if (code !== 0) {
+        process.exit(code);
+      }
+    })
+    .catch(() => {
+      console.error("AI_PROVIDER_ERROR");
+      process.exit(1);
+    });
 }

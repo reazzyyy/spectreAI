@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { resolveBenchmarkAuth } from "./benchmark.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SYNTHETIC_FIXTURES } from "./fixtures.js";
+import { benchmarkStartupRefusal, resolveBenchmarkAuth, runBenchmark } from "./benchmark.js";
 
 describe("benchmark auth", () => {
   it("returns null when the key is missing", () => {
@@ -20,5 +21,24 @@ describe("benchmark auth", () => {
     expect(
       resolveBenchmarkAuth({}, '# note\nREGCLOUD_API_KEY="file-key"\nDATABASE_URL=postgres://secret\n'),
     ).toEqual({ apiKey: "file-key", baseUrl: "https://ai.reg.cloud/v1" });
+  });
+});
+
+describe("benchmark network gate", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("refuses synthetic_fixture before listModels or any other fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network"));
+    expect(benchmarkStartupRefusal(SYNTHETIC_FIXTURES)).toBe(
+      "EXTERNAL_SYNTHETIC_BENCHMARK_NOT_APPROVED",
+    );
+    expect(SYNTHETIC_FIXTURES.every((fixture) => fixture.dataClass === "synthetic_fixture")).toBe(
+      true,
+    );
+    const code = await runBenchmark();
+    expect(code).toBe(2);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

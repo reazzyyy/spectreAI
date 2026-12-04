@@ -5,7 +5,7 @@ import { RegCloudProvider } from "./regcloud-provider.js";
 const apiKey = "sk-regcloud-test-key";
 const request = {
   operationId: "bench-1",
-  dataClass: "synthetic_fixture" as const,
+  dataClass: "D3" as const,
   messages: [{ role: "user" as const, content: "synthetic_fixture ping" }],
 };
 
@@ -34,7 +34,7 @@ describe("RegCloudProvider", () => {
       ),
     );
 
-    const result = await provider({ baseUrl: "https://ai.reg.cloud/v1/" }).generateText(request);
+    const result = await provider().generateText(request);
 
     expect(result).toEqual({
       text: "pong",
@@ -57,6 +57,7 @@ describe("RegCloudProvider", () => {
           messages: request.messages,
           stream: false,
         }),
+        redirect: "error",
       }),
     );
   });
@@ -137,6 +138,7 @@ describe("RegCloudProvider", () => {
       expect.objectContaining({
         method: "GET",
         headers: { Authorization: `Bearer ${apiKey}` },
+        redirect: "error",
       }),
     );
 
@@ -149,5 +151,47 @@ describe("RegCloudProvider", () => {
     expect(error).toMatchObject({ code: "AI_PROVIDER_ERROR" });
     expect((error as Error).message).not.toContain(secret);
     expect((error as Error).message).not.toContain(apiKey);
+  });
+
+  it("does not fetch a non-D3 class, including a direct adapter call", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const secret = "pasted-document-secret";
+    for (const dataClass of ["D0", "D1", "D2", "D4", "synthetic_fixture"] as const) {
+      const error = await provider()
+        .generateText({
+          operationId: "blocked",
+          dataClass,
+          messages: [{ role: "user", content: secret }],
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+      expect(error).toMatchObject({ code: "AI_DATA_POLICY_BLOCKED" });
+      expect((error as Error).message).not.toContain(secret);
+      expect((error as Error).message).not.toContain(apiKey);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "http://ai.reg.cloud/v1",
+    "https://evil.example/v1",
+    "https://ai.reg.cloud.evil/v1",
+    "https://user:pass@ai.reg.cloud/v1",
+    "https://ai.reg.cloud/v1?token=secret",
+    "https://ai.reg.cloud/v1#frag",
+    "https://ai.reg.cloud:8443/v1",
+    "https://ai.reg.cloud/v1/",
+  ])("does not fetch an alternate base URL %s", async (baseUrl) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await expect(provider({ baseUrl }).generateText(request)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: "VALIDATION_ERROR",
+    });
+    await expect(provider({ baseUrl }).listModels()).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
