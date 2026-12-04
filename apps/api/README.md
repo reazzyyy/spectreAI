@@ -51,7 +51,7 @@ On every GitHub pull request, the same suite runs in `.github/workflows/ci.yml` 
 | `src/db/` | Dual Prisma (`migrator` auth/seed, `runtime` + GUC); actor-scoped Client/Matter/Workspace stores |
 | `src/workspaces/` | Prisma WorkspaceStore + HTTP list/create/get/patch, members, matter links (S3) |
 | `src/documents/` | Upload (two-phase) / list cursor / download; extract enqueue; search-publish enqueue after extract; `GET /workspaces/:id/search`; LocalObjectStorage |
-| `src/chat/` | Phase 5A–5B: conversations/messages/generations HTTP, Outbox claim, Synthetic worker. Conversation list accepts `cursor` and `limit`. One running attempt and at most one assistant message per generation. Context is the last 50 unambiguous messages up to the target user message, inside an 8000-character budget |
+| `src/chat/` | Phase 5A–5B: conversations/messages/generations HTTP, Outbox claim. `ChatJobProcessor` stays Synthetic until QR2-S05 even when the API gateway is RegCloud. Conversation list accepts `cursor` and `limit`. One running attempt and at most one assistant message per generation. Context is the last 50 unambiguous messages up to the target user message, inside an 8000-character budget |
 | `src/worker/` | `worker:ai` dispatcher for `document.extract`, `chat.generate`, and `document.search_publish` on `ai-jobs`. `worker:extract` / `worker:chat` start that same dispatcher |
 | `src/audit/` | Thin audit_events (no content) |
 | `src/health/` | Liveness |
@@ -107,6 +107,6 @@ On every GitHub pull request, the same suite runs in `.github/workflows/ci.yml` 
 - No valid session → Clients / Matters / Workspaces / `/auth/me` return `401`.
 - Session mutating without CSRF / bad Origin → `403 CSRF_REJECTED`.
 - Foreign or missing Client/Matter/Workspace → identical `404 NOT_FOUND`.
-- AI path uses only `@spectre/ai-gateway` Synthetic provider.
+- API AI gateway follows `createGatewayFromEnv` (Synthetic by default; RegCloud only for a complete D-046 opt-in, D3 only). The chat worker validates the same config and keeps `ChatJobProcessor` on Synthetic until QR2-S05. External `POST /ai/generate` is a technical trial, not a user pilot.
 
 Full inventory: `docs/26-codebase-current-state.md`.

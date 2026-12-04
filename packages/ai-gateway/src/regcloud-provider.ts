@@ -1,4 +1,4 @@
-import { AiGatewayError } from "./transfer-policy.js";
+import { AiGatewayError, REGCLOUD_ALLOWED_BASE_URL } from "./transfer-policy.js";
 import { estimateRegCloudCost } from "./pricing.js";
 import type { GenerateTextRequest, GenerateTextResult } from "./index.js";
 
@@ -13,9 +13,10 @@ export interface RegCloudProviderConfig {
 const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
- * OpenAI-compatible chat client for Reg.cloud.
- * Production `AiGateway` does not call it. External transfer stays blocked until O-002.
+ * OpenAI-compatible chat client for the one allowed Reg.cloud base URL.
  * The API key stays in this config and is never copied into errors or logs.
+ * `generateText` sends only server-classified D3. `listModels` sends no user text,
+ * and both refuse any other base URL before fetch.
  */
 export class RegCloudProvider {
   readonly providerId = "regcloud" as const;
@@ -32,6 +33,9 @@ export class RegCloudProvider {
   }
 
   async generateText(request: GenerateTextRequest): Promise<GenerateTextResult> {
+    if (request.dataClass !== "D3") {
+      throw new AiGatewayError("AI_DATA_POLICY_BLOCKED", "AI_DATA_POLICY_BLOCKED");
+    }
     const payload = await this.requestJson(this.endpoint("/chat/completions"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -59,22 +63,11 @@ export class RegCloudProvider {
     };
   }
 
-  private endpoint(path: string): string {
-    let url: URL;
-    try {
-      const base = this.cfg.baseUrl.trim().replace(/\/+$/, "");
-      url = new URL(`${base}${path}`);
-    } catch {
+  private endpoint(path: "/chat/completions" | "/models"): string {
+    if (this.cfg.baseUrl.trim() !== REGCLOUD_ALLOWED_BASE_URL) {
       throw new AiGatewayError("VALIDATION_ERROR", "VALIDATION_ERROR");
     }
-    if (
-      (url.protocol !== "https:" && url.protocol !== "http:") ||
-      url.username !== "" ||
-      url.password !== ""
-    ) {
-      throw new AiGatewayError("VALIDATION_ERROR", "VALIDATION_ERROR");
-    }
-    return url.toString();
+    return `${REGCLOUD_ALLOWED_BASE_URL}${path}`;
   }
 
   private async requestJson(
@@ -90,6 +83,7 @@ export class RegCloudProvider {
           ...init.headers,
         },
         body: init.body,
+        redirect: "error",
         signal: AbortSignal.timeout(this.cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       });
     } catch {

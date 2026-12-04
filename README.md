@@ -6,7 +6,7 @@
 
 ## Локальный scaffold
 
-Глобальный порядок работ — живой план `tasks/roadmap.md` (его можно менять; это не канон требований). Текущий срез — `tasks/plan.md`: качество после чата и DocumentVersion v1. Спеки Phase 5–6 (**PROPOSED**): `docs/32`–`34`. Аудит 2026-11-17 (**AUDIT** / **PROPOSED**): `docs/2026-11-17-spectreai-integrated-algorithm-and-contract-audit.md` и `docs/2026-11-17-cursor-p0-reliability-implementation-instructions.md`. **Что реально есть в коде сейчас** — только в `docs/26-codebase-current-state.md`. Стек: Next.js, NestJS, PostgreSQL, Prisma, Redis, BullMQ (**D-008**). До закрытия **O-002** модель вызывается только через `SyntheticAIProvider`.
+Глобальный порядок работ — живой план `tasks/roadmap.md` (его можно менять; это не канон требований). Текущий срез — `tasks/plan.md`: качество после чата и DocumentVersion v1. Спеки Phase 5–6 (**PROPOSED**): `docs/32`–`34`. Аудит 2026-11-17 (**AUDIT** / **PROPOSED**): `docs/2026-11-17-spectreai-integrated-algorithm-and-contract-audit.md` и `docs/2026-11-17-cursor-p0-reliability-implementation-instructions.md`. **Что реально есть в коде сейчас** — только в `docs/26-codebase-current-state.md`. Стек: Next.js, NestJS, PostgreSQL, Prisma, Redis, BullMQ (**D-008**). По умолчанию модель вызывается через `SyntheticAIProvider`. **D-046** разрешает opt-in Рег.облака только для серверного D3 chat/generate; O-002 как юридическая проверка не закрыт. Чат-воркер до QR2-S05 остаётся Synthetic.
 
 ```bash
 pnpm install
@@ -43,7 +43,7 @@ pnpm dev:web   # http://localhost:3001
 - Файлы (**D-010**, **D-017**): PDF, DOCX, TXT; max 25 МБ на файл; max 10 файлов за операцию; архивы/исполняемые/макросы/пароль — отклонять.
 - Статусы AIJob (**D-011**): `queued`, `running`, `succeeded`, `failed`, `cancelled`, `timed_out` (не `retry_wait`, не `completed` как статус job).
 - Инфраструктура/БД/файлы и остальные копии данных должны размещаться в России (**D-014**); конкретный российский хостинг-провайдер остаётся открытым. Векторный поиск — PostgreSQL FTS + `pgvector` (**D-018**).
-- Целевой внешний AI — OpenAI API (**D-015**, модель OPEN). До разрешения передачи (**O-002**) — только `SyntheticAIProvider` (**D-012**).
+- Целевой контрольный внешний AI стратегии — OpenAI API (**D-015**, модель OPEN). Текущий opt-in — Рег.облако для серверного D3 chat/generate (**D-046**). По умолчанию `SyntheticAIProvider` (**D-012**). O-002 как юридическая проверка не закрыт. Документы, OCR и retrieval наружу не идут.
 - MVP-области: chat, docs, research, drafts, workspace; Harvey AI — UX-референс, не копирование.
 - Админ без автодоступа к содержимому; грант: `admin_grant:approve`, независимый согласующий, TTL ≤ 60 мин (**D-013**, **D-016**, **W-015**/**W-016** без renewal).
 - Workspace Phase 2 (**W-001–W-020**): PERSONAL/TEAM; Matter M:N; роли OWNER/EDITOR/VIEWER; вход Email+Password+Organization ID; RLS обязателен (ADR-0003). Детали: `docs/workspace-phase2/`.
@@ -128,7 +128,7 @@ pnpm dev:web   # http://localhost:3001
 
 ## Обязательные ограничения безопасности
 
-- Не отправлять реальные конфиденциальные юридические документы в OpenAI API (или иной внешний AI) до закрытия **O-002**; до этого — только `SyntheticAIProvider` (**D-012**). Целевой провайдер — OpenAI (**D-015**); размещение в РФ (**D-014**) само по себе не разрешает передачу.
+- Не отправлять реальные юридические документы, OCR или retrieval во внешний AI. **D-046** не шире серверного D3 chat/generate на Рег.облако. O-002 как юридическая проверка не закрыт. По умолчанию `SyntheticAIProvider` (**D-012**). Размещение в РФ (**D-014**) само по себе не разрешает передачу.
 - Не использовать публичное файловое хранилище для документов клиентов.
 - Не логировать полные документы, промпты/ответы, секреты, cookies или токены.
 - Проверять права на сервере для каждой операции и повторно — для поиска, скачивания, экспорта, фоновых задач и AI-контекста.

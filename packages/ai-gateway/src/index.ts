@@ -2,9 +2,9 @@ import {
   AiGatewayError,
   assertTransferAllowed,
   isDataClass,
-  requestedExecutionMode,
+  loadAiRouting,
+  type AiRouting,
   type DataClass,
-  type ExecutionMode,
 } from "./transfer-policy.js";
 import { RegCloudProvider, type RegCloudProviderConfig } from "./regcloud-provider.js";
 
@@ -24,8 +24,13 @@ export {
   assertTransferAllowed,
   classifyUntrustedText,
   DATA_CLASSES,
+  formatApiAiRouting,
+  formatWorkerAiRouting,
   isDataClass,
-  requestedExecutionMode,
+  REGCLOUD_ALLOWED_BASE_URL,
+  resolveAiRouting,
+  type AiRouting,
+  type AiRoutingDiagnosticCode,
   type DataClass,
   type ExecutionMode,
 } from "./transfer-policy.js";
@@ -41,7 +46,7 @@ export interface GenerateTextRequest {
   messages: readonly GenerateTextMessage[];
 }
 
-/** Provider-specific text result. Production `AiGateway` still returns the synthetic provider and model. */
+/** Provider-specific text result. The factory chooses synthetic or RegCloud; the result reports that provider. */
 export interface GenerateTextResult {
   text: string;
   providerId: string;
@@ -56,9 +61,9 @@ export interface GenerateTextResult {
 }
 
 /**
- * In-process adapter used until external transfer is approved (D-012 / O-002).
- * It does not read the network and does not decide whether the text may leave
- * the process. That decision is `assertTransferAllowed`.
+ * In-process adapter. It does not read the network and does not decide whether
+ * text may leave the process. That decision is `assertTransferAllowed` plus
+ * the class of provider the factory actually constructed.
  */
 export class SyntheticAIProvider {
   readonly providerId = "synthetic" as const;
@@ -89,11 +94,33 @@ export class SyntheticAIProvider {
   }
 }
 
-export class AiGateway {
-  private readonly provider: TextGenerator;
+type AllowedProvider = SyntheticAIProvider | RegCloudProvider;
 
-  constructor(provider: TextGenerator = new SyntheticAIProvider()) {
+function implicitRouting(provider: AllowedProvider): AiRouting {
+  const external = provider instanceof RegCloudProvider;
+  return {
+    requestedMode: external ? "external" : "synthetic",
+    actualMode: external ? "external" : "synthetic",
+    actualProvider: external ? "regcloud" : "synthetic",
+    diagnosticCode: "none",
+  };
+}
+
+/**
+ * Production gateway. The factory constructs only SyntheticAIProvider or
+ * RegCloudProvider. A string `providerId` on some other object is not a provider.
+ * `generateText` uses the instance captured here and does not read `process.env`.
+ */
+export class AiGateway {
+  private readonly provider: AllowedProvider;
+  readonly routing: AiRouting;
+
+  constructor(provider: AllowedProvider = new SyntheticAIProvider(), routing?: AiRouting) {
+    if (!(provider instanceof SyntheticAIProvider || provider instanceof RegCloudProvider)) {
+      throw new AiGatewayError("AI_PROVIDER_NOT_ALLOWED", "AI_PROVIDER_NOT_ALLOWED");
+    }
     this.provider = provider;
+    this.routing = routing ?? implicitRouting(provider);
   }
 
   get providerId(): string {
@@ -101,42 +128,30 @@ export class AiGateway {
   }
 
   get externalTransferEnabled(): boolean {
-    return this.provider.providerId !== "synthetic";
+    return this.provider instanceof RegCloudProvider;
   }
 
-  async generateText(
-    request: GenerateTextRequest,
-    env: NodeJS.ProcessEnv = process.env,
-  ): Promise<GenerateTextResult> {
+  async generateText(request: GenerateTextRequest): Promise<GenerateTextResult> {
     if (!isDataClass(request.dataClass)) {
       throw new AiGatewayError("AI_DATA_POLICY_BLOCKED", "AI_DATA_POLICY_BLOCKED");
     }
-    const mode: ExecutionMode =
-      this.provider.providerId === "synthetic" ? requestedExecutionMode(env) : "external";
+    const mode = this.provider instanceof RegCloudProvider ? "external" : "synthetic";
     assertTransferAllowed(request.dataClass, mode);
     return this.provider.generateText(request);
   }
 }
 
-interface TextGenerator {
-  readonly providerId: string;
-  generateText(request: GenerateTextRequest): Promise<GenerateTextResult>;
-}
-
 /**
- * Builds the production gateway from env. Reg.cloud is used only when an API key
- * is configured AND env requests external mode; otherwise the in-process
- * synthetic provider stays the default. This is the single opt-in switch for
- * external transfer.
+ * Builds the API gateway from env. RegCloud is constructed only for a complete,
+ * valid external opt-in. The chat worker must not use this for ChatJobProcessor
+ * until QR2-S05.
  */
 export function createGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): AiGateway {
-  const apiKey = env.REGCLOUD_API_KEY?.trim() ?? "";
-  if (apiKey !== "" && requestedExecutionMode(env) === "external") {
-    const baseUrl = env.REGCLOUD_BASE_URL?.trim() || "https://ai.reg.cloud/v1";
-    const modelId = env.REGCLOUD_MODEL_ID?.trim() || "deepseek-v4.1-flash";
-    return new AiGateway(new RegCloudProvider({ baseUrl, apiKey, modelId }));
+  const loaded = loadAiRouting(env);
+  if (loaded.regcloud) {
+    return new AiGateway(new RegCloudProvider(loaded.regcloud), loaded.routing);
   }
-  return new AiGateway();
+  return new AiGateway(new SyntheticAIProvider(), loaded.routing);
 }
 
 export { RegCloudProvider, type RegCloudProviderConfig };

@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { AiGatewayError, formatApiAiRouting, resolveAiRouting } from "@spectre/ai-gateway";
 import { assertAuthDatabaseRole, assertRuntimeDatabaseRole } from "@spectre/db";
 import { AppModule } from "./app.module.js";
 import { applyHttpMiddleware } from "./http/apply-http-middleware.js";
@@ -7,6 +8,8 @@ import { assertWebOriginConfiguredForProduction } from "./http/csrf.js";
 import { assertRedisConfiguredForProduction } from "./http/rate-limit.js";
 
 async function bootstrap(): Promise<void> {
+  const routing = resolveAiRouting(process.env);
+  console.info(formatApiAiRouting(routing));
   assertWebOriginConfiguredForProduction();
   assertRedisConfiguredForProduction();
   await assertRuntimeDatabaseRole();
@@ -19,6 +22,12 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.name : "BOOT_FAILED");
+  const code =
+    error instanceof AiGatewayError
+      ? error.code
+      : error instanceof Error
+        ? error.name
+        : "BOOT_FAILED";
+  console.error(code);
   process.exit(1);
 });

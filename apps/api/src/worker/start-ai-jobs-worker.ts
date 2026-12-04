@@ -1,4 +1,5 @@
 import { Worker, type Job } from "bullmq";
+import { formatWorkerAiRouting, resolveAiRouting } from "@spectre/ai-gateway";
 import { assertRuntimeDatabaseRole } from "@spectre/db";
 import { ChatJobProcessor } from "../chat/chat-job.processor.js";
 import {
@@ -34,17 +35,26 @@ export interface StartAiJobsWorkerOptions {
 }
 
 /**
+ * Chat stays on the processor default (Synthetic) even when env opt-in is valid.
+ * Wiring that gateway is QR2-S05, after fencing and usage gates.
+ */
+export function createWorkerChatProcessor(): ChatJobProcessor {
+  return new ChatJobProcessor();
+}
+
+/**
  * One consumer for the shared ai-jobs queue.
  * document.extract, chat.generate, and document.search_publish are handled here.
- * A second process started from worker:extract or worker:chat runs this same
- * dispatcher, so it cannot acknowledge a foreign job by returning early.
+ * Invalid AI config throws before Redis. Chat uses `createWorkerChatProcessor`.
  */
 export async function startAiJobsWorker(
   options: StartAiJobsWorkerOptions,
 ): Promise<Worker> {
+  const routing = resolveAiRouting(process.env);
   const queueName = options.queueName ?? AI_JOBS_QUEUE;
   const extract = options.extract ?? new ExtractJobProcessor();
-  const chat = new ChatJobProcessor();
+  const chat = createWorkerChatProcessor();
+  console.info(formatWorkerAiRouting(routing, chat.routeProviderId));
   const searchPublish = new SearchPublishJobProcessor();
   const worker = new Worker(
     queueName,
@@ -83,6 +93,7 @@ export async function startAiJobsWorker(
  * Requires REDIS_URL. Does not read tenant ids or document text from the environment.
  */
 export async function runAiJobsWorker(): Promise<void> {
+  resolveAiRouting(process.env);
   const redisUrl = process.env.REDIS_URL?.trim();
   if (!redisUrl) {
     throw new Error("REDIS_URL is required for ai-jobs worker");
